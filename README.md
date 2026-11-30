@@ -26,15 +26,17 @@ design are in [docs/PLAN.md](docs/PLAN.md); the per-milestone reports are in
 
 ## Build
 
-From the repo root (`C:\Games\cod-hwm\hmw-workbench`):
+From the repo root (any working directory works, the script resolves the repo itself):
 
 ```bat
 tools\build\build.bat
 ```
 
 The script initializes the submodules if needed, runs `tools\premake5 vs2022`, and builds Release
-x64 with MSBuild. The binary is `build\bin\Release\hmw-workbench.exe`; the full build log is
-`build.log`. Our code is compiled with `/W4` and the build must stay at **0 warnings**.
+x64 with MSBuild. MSBuild is located with `vswhere` (Visual Studio 2022 Build Tools or any VS
+2022 edition), no path is hardcoded. The binary is `build\bin\Release\hmw-workbench.exe`; the full
+build log is `build.log` in the repo root. Our code is compiled with `/W4` and the build must stay
+at **0 warnings**.
 
 `generate.bat` only regenerates the Visual Studio solution (no build).
 
