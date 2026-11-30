@@ -1,5 +1,5 @@
-# Build output
-build/
+# Build output (repo root only: tools/build/ is source)
+/build/
 bin/
 obj/
 *.sln
