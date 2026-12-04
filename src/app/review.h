@@ -34,12 +34,13 @@ struct ShotOptions {
 	float iconYaw = 90.0f;
 	float iconPitch = 8.0f;
 	float iconMargin = 0.0f;
-	float iconExposure = 1.0f;
-	float iconKeyIntensity = 2.4f;
-	float iconFillIntensity = 0.35f;
-	float iconRimIntensity = 1.2f;
-	float iconSkyAmbient = 0.06f;
-	float iconGroundAmbient = 0.02f;
+	// 0 = keep the IconSettings default (single source of truth for the preset)
+	float iconExposure = 0.0f;
+	float iconKeyIntensity = 0.0f;
+	float iconFillIntensity = 0.0f;
+	float iconRimIntensity = 0.0f;
+	float iconSkyAmbient = 0.0f;
+	float iconGroundAmbient = 0.0f;
 };
 
 bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOptions& options,
@@ -56,4 +57,5 @@ bool ExportImagePng(const std::vector<std::filesystem::path>& roots, const std::
                     const std::filesystem::path& out, std::string& error);
 
 } // namespace wb
+
 

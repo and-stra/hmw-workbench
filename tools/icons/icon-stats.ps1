@@ -3,7 +3,7 @@
 #   powershell -Command "& '.\tools\icons\icon-stats.ps1' -Files 'a.png','b.png'"
 param([string[]]$Files)
 Add-Type -AssemblyName System.Drawing
-"| file | size | opaque px | mean L | p5 | p50 | p95 | mean sat | bbox w% | bbox h% |"
+"| file | size | opaque px | mean L | p5 | p50 | p95 | mean sat | bbox w% | bbox h% | top/bottom |"
 "|---|---|---|---|---|---|---|---|---|---|"
 foreach ($file in $Files) {
     $bmp = New-Object System.Drawing.Bitmap $file
@@ -48,7 +48,32 @@ foreach ($file in $Files) {
     $p50 = $sorted[[int][math]::Floor($n * 0.50)]
     $p95 = $sorted[[math]::Min($n - 1, [int][math]::Floor($n * 0.95))]
     $bboxW = ($maxX - $minX + 1) / $w * 100
+    # QUEUE-19 9g: top/bottom lighting ratio = mean L of the alpha bbox's upper third rows vs the
+    # lower third rows (per column span inside the silhouette rows).
+    $rowSum = New-Object 'double[]' $h
+    $rowCount = New-Object 'int[]' $h
+    for ($y = 0; $y -lt $h; $y++) {
+        $row = $y * $stride
+        for ($x = 0; $x -lt $w; $x++) {
+            $i = $row + $x * 4
+            if ($bytes[$i + 3] -le 128) { continue }
+            $Lv = (0.2126 * $bytes[$i + 2] + 0.7152 * $bytes[$i + 1] + 0.0722 * $bytes[$i]) / 255.0
+            if ($Lv * 255.0 -le 8) { continue }
+            $rowSum[$y] += $Lv
+            $rowCount[$y]++
+        }
+    }
+    $bboxH0 = $maxY - $minY + 1
+    $third = [int][math]::Max(1, [math]::Floor($bboxH0 / 3))
+    $topSum = 0.0; $topCount = 0; $bottomSum = 0.0; $bottomCount = 0
+    for ($y = $minY; $y -lt $minY + $third; $y++) { $topSum += $rowSum[$y]; $topCount += $rowCount[$y] }
+    for ($y = $maxY - $third + 1; $y -le $maxY; $y++) { $bottomSum += $rowSum[$y]; $bottomCount += $rowCount[$y] }
+    $topMean = if ($topCount -gt 0) { $topSum / $topCount } else { 0 }
+    $bottomMean = if ($bottomCount -gt 0) { $bottomSum / $bottomCount } else { 0 }
+    $ratio = if ($bottomMean -gt 0.0001) { $topMean / $bottomMean } else { 0 }
     $bboxH = ($maxY - $minY + 1) / $h * 100
-    "| $([IO.Path]::GetFileName($file)) | ${w}x${h} | $n | $([math]::Round($mean,3)) | $([math]::Round($p5,3)) | $([math]::Round($p50,3)) | $([math]::Round($p95,3)) | $([math]::Round($sumSat / $n,3)) | $([math]::Round($bboxW,1)) | $([math]::Round($bboxH,1)) |"
+    "| $([IO.Path]::GetFileName($file)) | ${w}x${h} | $n | $([math]::Round($mean,3)) | $([math]::Round($p5,3)) | $([math]::Round($p50,3)) | $([math]::Round($p95,3)) | $([math]::Round($sumSat / $n,3)) | $([math]::Round($bboxW,1)) | $([math]::Round($bboxH,1)) | $([math]::Round($ratio,2)) |"
 }
+
+
 

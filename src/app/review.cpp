@@ -226,12 +226,13 @@ bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOp
 	// tonemap), saved as TGA (x64-zt) or PNG (review).
 	if (options.icon) {
 		IconSettings icon;
-		icon.exposure = options.iconExposure;
-		icon.keyIntensity = options.iconKeyIntensity;
-		icon.fillIntensity = options.iconFillIntensity;
-		icon.rimIntensity = options.iconRimIntensity;
-		icon.skyAmbient = options.iconSkyAmbient;
-		icon.groundAmbient = options.iconGroundAmbient;
+// 0 keeps the IconSettings default (the preset); the CLI/MCP can override one value.
+		if (options.iconExposure > 0.0f) { icon.exposure = options.iconExposure; }
+		if (options.iconKeyIntensity > 0.0f) { icon.keyIntensity = options.iconKeyIntensity; }
+		if (options.iconFillIntensity > 0.0f) { icon.fillIntensity = options.iconFillIntensity; }
+		if (options.iconRimIntensity > 0.0f) { icon.rimIntensity = options.iconRimIntensity; }
+		if (options.iconSkyAmbient > 0.0f) { icon.skyAmbient = options.iconSkyAmbient; }
+		if (options.iconGroundAmbient > 0.0f) { icon.groundAmbient = options.iconGroundAmbient; }
 		renderer.SetIconMode(true, icon);
 
 		DirectX::XMFLOAT3 center = {};
@@ -412,6 +413,7 @@ bool ExportImagePng(const std::vector<std::filesystem::path>& roots, const std::
 }
 
 } // namespace wb
+
 
 
 
