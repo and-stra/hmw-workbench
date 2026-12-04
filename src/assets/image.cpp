@@ -1,4 +1,4 @@
-#include "assets/image.h"
+﻿#include "assets/image.h"
 
 #include "assets/asset_stream.h"
 #include "assets/h1_structs.h"
@@ -173,7 +173,7 @@ std::optional<std::filesystem::path> FindImageFile(const std::vector<std::filesy
 	return std::nullopt;
 }
 
-ImageData LoadImage(const std::filesystem::path& path) {
+ImageData LoadImageFile(const std::filesystem::path& path) {
 	ImageData image;
 	image.path = path;
 
@@ -261,3 +261,4 @@ ImageData LoadImage(const std::filesystem::path& path) {
 }
 
 } // namespace wb::assets
+

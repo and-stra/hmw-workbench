@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <d3d11.h>
 #include <DirectXMath.h>
@@ -71,21 +71,22 @@ struct GpuModel {
 // and ambient used by the icon pixel shader.
 struct IconSettings {
 	float keyDirection[3] = {-0.55f, 0.65f, 0.52f};
-	float keyIntensity = 2.4f;
+	float keyIntensity = 3.1f;
 	float keyColor[3] = {1.0f, 0.98f, 0.95f};
 	float fillDirection[3] = {0.6f, -0.25f, 0.75f};
-	float fillIntensity = 0.35f;
+	float fillIntensity = 0.28f;
 	float fillColor[3] = {0.85f, 0.9f, 1.0f};
 	float rimDirection[3] = {0.2f, 0.55f, -0.8f};
-	float rimIntensity = 1.2f;
+	float rimIntensity = 1.6f;
 	float rimColor[3] = {1.0f, 1.0f, 1.0f};
-	float skyAmbient = 0.06f;
-	float groundAmbient = 0.02f;
+	float skyAmbient = 0.035f;
+	float groundAmbient = 0.010f;
 	float studioTop = 0.9f;
 	float studioHorizon = 0.25f;
 	float studioBottom = 0.03f;
 	float studioWeight = 1.0f;
 	float exposure = 1.0f;
+	float contrast = 1.25f;
 };
 
 // Owns the D3D11 device, the grid pipeline and the model pipeline. The 3D scene is always
@@ -234,3 +235,5 @@ private:
 };
 
 } // namespace wb
+
+

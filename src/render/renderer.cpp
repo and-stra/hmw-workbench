@@ -225,6 +225,9 @@ float4 PSFullscreen(VSOut input) : SV_TARGET
     colour *= gParams.x;
     colour = Aces(colour);
     colour = pow(saturate(colour), 1.0f / 2.2f);
+    // Studio contrast on the encoded image: the stock MWR icons run darker shadows / brighter
+    // highlights than a plain lit render (p5 ~0.05-0.08, p95 0.59-0.84).
+    colour = saturate((colour - 0.5f) * gParams.y + 0.5f);
     return float4(colour, saturate(alpha));
 }
 )";
@@ -1845,7 +1848,7 @@ bool Renderer::EndIconScene(std::vector<std::uint8_t>& rgba, int& width, int& he
 	}
 	DownsampleConstants constants = {};
 	constants.texel = {1.0f / static_cast<float>(renderWidth), 1.0f / static_cast<float>(renderHeight), 0.0f, 0.0f};
-	constants.params = {iconSettings_.exposure, 0.0f, 0.0f, 0.0f};
+	constants.params = {iconSettings_.exposure, iconSettings_.contrast, 0.0f, 0.0f};
 	std::memcpy(mapped.pData, &constants, sizeof(constants));
 	context_->Unmap(downscaleConstantBuffer_.Get(), 0);
 
@@ -1931,5 +1934,6 @@ bool Renderer::SaveIconTga(const std::filesystem::path& path) {
 }
 
 } // namespace wb
+
 
 

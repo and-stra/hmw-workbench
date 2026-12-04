@@ -1,4 +1,4 @@
-#include "assets/model_asset.h"
+﻿#include "assets/model_asset.h"
 
 #include "assets/asset_stream.h"
 
@@ -82,7 +82,7 @@ int LoadImageCached(ModelAsset& model, std::map<std::string, int>& cache,
 	}
 	int index = -1;
 	try {
-		ImageData image = LoadImage(path);
+		ImageData image = LoadImageFile(path);
 		if (!image.available) {
 			model.warnings.push_back("texture " + image.name + ": " + image.note);
 		}
@@ -313,3 +313,4 @@ bool LoadModelAssetFromFile(const std::filesystem::path& modelPath,
 }
 
 } // namespace wb::assets
+

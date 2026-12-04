@@ -53,7 +53,7 @@ int g_clientHeight = 0;
 
 bool g_consoleAttached = false;
 
-enum class Mode { Window, Screenshot, Info, Validate, Mcp, RoundTrip, EditTest };
+enum class Mode { Window, Screenshot, Info, Validate, Mcp, RoundTrip, EditTest, Image };
 
 struct Options {
 	Mode mode = Mode::Window;
@@ -65,6 +65,7 @@ struct Options {
 	bool viewFirstPerson = false;
 	bool hasView = false;
 	std::string infoName;
+	std::string imageName;
 	bool bones = false;
 	bool wire = false;
 	int width = 1600;
@@ -1013,6 +1014,15 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 				options.mode = Mode::Info;
 				options.infoName = std::filesystem::path(value).string();
 			}
+		} else if (arg == L"-image") {
+			const wchar_t* value = nextValue();
+			if (value == nullptr) {
+				std::fputs("-image needs an image name\n", stderr);
+				valid = false;
+			} else {
+				options.mode = Mode::Image;
+				options.imageName = std::filesystem::path(value).string();
+			}
 		} else if (arg == L"-validate") {
 			options.mode = Mode::Validate;
 		} else if (arg == L"-mcp") {
@@ -1489,7 +1499,21 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 	}
 
 	int result = 0;
-	if (options.mode == Mode::Info) {
+	if (options.mode == Mode::Image) {
+		EnsureHeadlessConsole();
+		if (options.iconOutDir.empty()) {
+			std::fputs("-image needs -out <file.png>\n", stderr);
+			result = 1;
+		} else {
+			std::string error;
+			if (wb::ExportImagePng(roots, options.imageName, options.iconOutDir, error)) {
+				std::printf("wrote %s\n", options.iconOutDir.string().c_str());
+			} else {
+				std::fprintf(stderr, "image: %s\n", error.c_str());
+				result = 1;
+			}
+		}
+	} else if (options.mode == Mode::Info) {
 		EnsureHeadlessConsole();
 		const bool animFound = wb::commands::HasAnim(roots, options.infoName);
 		result = (animFound ? wb::PrintAnimInfo(options.infoName, roots)

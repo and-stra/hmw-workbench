@@ -1,39 +1,54 @@
-# QUEUE-19 icon mode: luminance/saturation stats of rendered icons (the workbench renderer has no
-# Python imaging deps here, so this uses System.Drawing).
-#   powershell -File tools\icons\icon-stats.ps1 -Files a.png,b.png
+﻿# QUEUE-19 icon mode: luminance/saturation stats of icon images (stock MWR icons and our renders).
+# Background = alpha <= 128 OR luminance <= 8/255 (the stock icons are RGB on black).
+#   powershell -Command "& '.\tools\icons\icon-stats.ps1' -Files 'a.png','b.png'"
 param([string[]]$Files)
 Add-Type -AssemblyName System.Drawing
 "| file | size | opaque px | mean L | p5 | p50 | p95 | mean sat | bbox w% | bbox h% |"
 "|---|---|---|---|---|---|---|---|---|---|"
 foreach ($file in $Files) {
     $bmp = New-Object System.Drawing.Bitmap $file
-    $luma = New-Object System.Collections.Generic.List[double]
-    $sat = New-Object System.Collections.Generic.List[double]
+    $rect = New-Object System.Drawing.Rectangle 0, 0, $bmp.Width, $bmp.Height
+    $data = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $bytes = New-Object 'byte[]' ($data.Stride * $data.Height)
+    [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+    $stride = $data.Stride
+    $bmp.UnlockBits($data)
+
+    $luma = New-Object 'double[]' ($bmp.Width * $bmp.Height)
+    $n = 0
+    $sumSat = 0.0
     $minX = $bmp.Width; $minY = $bmp.Height; $maxX = -1; $maxY = -1
     for ($y = 0; $y -lt $bmp.Height; $y++) {
+        $row = $y * $stride
         for ($x = 0; $x -lt $bmp.Width; $x++) {
-            $c = $bmp.GetPixel($x, $y)
-            if ($c.A -le 128) { continue }
+            $i = $row + $x * 4
+            $b = $bytes[$i]; $g = $bytes[$i + 1]; $r = $bytes[$i + 2]; $a = $bytes[$i + 3]
+            if ($a -le 128) { continue }
+            $L = (0.2126 * $r + 0.7152 * $g + 0.0722 * $b) / 255.0
+            if ($L * 255.0 -le 8) { continue }
             if ($x -lt $minX) { $minX = $x }
             if ($x -gt $maxX) { $maxX = $x }
             if ($y -lt $minY) { $minY = $y }
             if ($y -gt $maxY) { $maxY = $y }
-            $r = $c.R / 255.0; $g = $c.G / 255.0; $b = $c.B / 255.0
-            $maxC = [math]::Max($r, [math]::Max($g, $b))
-            $minC = [math]::Min($r, [math]::Min($g, $b))
-            $luma.Add(0.2126 * $r + 0.7152 * $g + 0.0722 * $b)
-            $sat.Add($(if ($maxC -gt 0) { ($maxC - $minC) / $maxC } else { 0 }))
+            $maxC = [math]::Max($r, [math]::Max($g, $b)) / 255.0
+            $minC = [math]::Min($r, [math]::Min($g, $b)) / 255.0
+            if ($maxC -gt 0) { $sumSat += ($maxC - $minC) / $maxC }
+            $luma[$n++] = $L
         }
     }
-    if ($luma.Count -eq 0) { "| $([IO.Path]::GetFileName($file)) | - | 0 | - | - | - | - | - | - | - |"; $bmp.Dispose(); continue }
-    $sorted = $luma | Sort-Object
-    $mean = ($luma | Measure-Object -Average).Average
-    $p5 = $sorted[[int]([math]::Floor($sorted.Count * 0.05))]
-    $p50 = $sorted[[int]([math]::Floor($sorted.Count * 0.50))]
-    $p95 = $sorted[[math]::Min($sorted.Count - 1, [int]([math]::Floor($sorted.Count * 0.95)))]
-    $meanSat = ($sat | Measure-Object -Average).Average
-    $bboxW = ($maxX - $minX + 1) / $bmp.Width * 100
-    $bboxH = ($maxY - $minY + 1) / $bmp.Height * 100
-    "| $([IO.Path]::GetFileName($file)) | $($bmp.Width)x$($bmp.Height) | $($luma.Count) | $([math]::Round($mean,3)) | $([math]::Round($p5,3)) | $([math]::Round($p50,3)) | $([math]::Round($p95,3)) | $([math]::Round($meanSat,3)) | $([math]::Round($bboxW,1)) | $([math]::Round($bboxH,1)) |"
-    $bmp.Dispose()
+    $w = $bmp.Width; $h = $bmp.Height; $bmp.Dispose()
+    if ($n -eq 0) { "| $([IO.Path]::GetFileName($file)) | - | 0 | - | - | - | - | - | - | - |"; continue }
+    $sorted = New-Object 'double[]' $n
+    [Array]::Copy($luma, $sorted, $n)
+    [Array]::Sort($sorted)
+    $mean = 0.0
+    for ($i = 0; $i -lt $n; $i++) { $mean += $sorted[$i] }
+    $mean /= $n
+    $p5 = $sorted[[int][math]::Floor($n * 0.05)]
+    $p50 = $sorted[[int][math]::Floor($n * 0.50)]
+    $p95 = $sorted[[math]::Min($n - 1, [int][math]::Floor($n * 0.95))]
+    $bboxW = ($maxX - $minX + 1) / $w * 100
+    $bboxH = ($maxY - $minY + 1) / $h * 100
+    "| $([IO.Path]::GetFileName($file)) | ${w}x${h} | $n | $([math]::Round($mean,3)) | $([math]::Round($p5,3)) | $([math]::Round($p50,3)) | $([math]::Round($p95,3)) | $([math]::Round($sumSat / $n,3)) | $([math]::Round($bboxW,1)) | $([math]::Round($bboxH,1)) |"
 }
+

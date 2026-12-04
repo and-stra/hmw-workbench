@@ -16,6 +16,14 @@
 #include "app/model_overlay.h"
 #include "render/renderer.h"
 
+// windows.h defines LoadImage as an object-like macro (LoadImageW under UNICODE), which would
+// rename the asset loader declared in assets/image.h.
+#ifdef LoadImage
+#undef LoadImage
+#endif
+#include "assets/asset_index.h"
+#include "assets/image.h"
+
 namespace wb {
 namespace {
 
@@ -332,7 +340,80 @@ bool RenderIconSet(commands::Workbench& workbench, Renderer& renderer, const std
 	return true;
 }
 
+bool ExportImagePng(const std::vector<std::filesystem::path>& roots, const std::string& name,
+                    const std::filesystem::path& out, std::string& error) {
+	const std::optional<std::filesystem::path> path = assets::FindImageFile(roots, name);
+	if (!path.has_value()) {
+		error = "image not found in any asset root: " + name;
+		return false;
+	}
+	assets::ImageData image;
+	try {
+		// parentheses: windows.h defines LoadImage as a macro (LoadImageW under UNICODE)
+		image = assets::LoadImageFile(*path);
+	} catch (const std::exception& e) {
+		error = e.what();
+		return false;
+	}
+	if (!image.available || image.pixels.empty()) {
+		error = "image has no pixel data: " + name + (image.note.empty() ? "" : " (" + image.note + ")");
+		return false;
+	}
+
+	DirectX::Image source = {};
+	source.width = static_cast<std::size_t>(image.width);
+	source.height = static_cast<std::size_t>(image.height);
+	source.format = static_cast<DXGI_FORMAT>(image.format);
+	// H1's env BRDF LUT is stored as R16G16_TYPELESS (half float), as in the texture upload.
+	if (image.format == 34) {
+		source.format = DXGI_FORMAT_R16G16_FLOAT;
+	}
+	const HRESULT pitch = DirectX::ComputePitch(source.format, source.width, source.height, source.rowPitch,
+	                                            source.slicePitch);
+	if (FAILED(pitch) || source.slicePitch == 0 || image.pixels.size() < source.slicePitch) {
+		error = "unsupported image format " + std::to_string(image.format);
+		return false;
+	}
+	source.pixels = const_cast<std::uint8_t*>(image.pixels.data());
+
+	DirectX::ScratchImage rgba;
+	if (DirectX::IsCompressed(source.format)) {
+		if (FAILED(DirectX::Decompress(source, DXGI_FORMAT_R8G8B8A8_UNORM, rgba))) {
+			error = "failed to decompress " + name;
+			return false;
+		}
+	} else if (source.format != DXGI_FORMAT_R8G8B8A8_UNORM) {
+		if (FAILED(DirectX::Convert(source, DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_DEFAULT, 0.0f, rgba))) {
+			error = "failed to convert " + name;
+			return false;
+		}
+	} else if (FAILED(rgba.InitializeFromImage(source))) {
+		error = "failed to copy " + name;
+		return false;
+	}
+
+	std::error_code ec;
+	const std::filesystem::path parent = out.parent_path();
+	if (!parent.empty()) {
+		std::filesystem::create_directories(parent, ec);
+	}
+	const DirectX::Image* image0 = rgba.GetImage(0, 0, 0);
+	if (image0 == nullptr) {
+		error = "no mip 0 for " + name;
+		return false;
+	}
+	const HRESULT hr = DirectX::SaveToWICFile(*image0, DirectX::WIC_FLAGS_NONE,
+	                                          DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), out.c_str());
+	if (FAILED(hr)) {
+		error = "failed to save " + out.string();
+		return false;
+	}
+	return true;
+}
+
 } // namespace wb
+
+
 
 
 

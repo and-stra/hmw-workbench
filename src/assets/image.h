@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstdint>
 #include <filesystem>
@@ -24,7 +24,7 @@ struct ImageData {
 
 // Reads a dumped .h1Image. For streamed images the highest available
 // <name>_streamN.pixels next to it (or in streamed_images/) is used.
-ImageData LoadImage(const std::filesystem::path& path);
+ImageData LoadImageFile(const std::filesystem::path& path);
 
 // Finds images/<name>.h1Image or streamed_images/<name>.h1Image in the roots.
 // "*" in image names is replaced by "_" like x64-zt does for file names.
@@ -35,3 +35,4 @@ std::optional<std::filesystem::path> FindImageFile(const std::vector<std::filesy
 std::uint64_t ImageMipSize(std::int32_t format, std::uint32_t width, std::uint32_t height);
 
 } // namespace wb::assets
+

@@ -1,7 +1,8 @@
-#pragma once
+﻿#pragma once
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace wb {
 
@@ -49,4 +50,10 @@ bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOp
 bool RenderIconSet(commands::Workbench& workbench, Renderer& renderer, const std::string& name,
                    const std::filesystem::path& outDir, std::string& error);
 
+// Export one image asset (mip 0) as an RGBA PNG - used to compare our icons against the stock
+// MWR CAC icons (`-image <name> -out <file.png>`).
+bool ExportImagePng(const std::vector<std::filesystem::path>& roots, const std::string& name,
+                    const std::filesystem::path& out, std::string& error);
+
 } // namespace wb
+

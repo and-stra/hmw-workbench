@@ -1,4 +1,4 @@
-#include "assets/camo.h"
+﻿#include "assets/camo.h"
 
 #include <algorithm>
 #include <cctype>
@@ -65,7 +65,7 @@ bool LoadTexture(const std::vector<std::filesystem::path>& roots, const char* ro
 		return false;
 	}
 	try {
-		image = LoadImage(*path);
+		image = LoadImageFile(*path);
 	} catch (const std::exception& e) {
 		warnings.push_back(std::string(role) + ": " + e.what());
 		return false;
@@ -198,7 +198,7 @@ bool LoadCamoTextures(const std::vector<std::filesystem::path>& roots, const std
 		const std::optional<std::filesystem::path> universal = FindImageFile(roots, "camo_nml");
 		if (universal.has_value()) {
 			try {
-				ImageData image = LoadImage(*universal);
+				ImageData image = LoadImageFile(*universal);
 				if (image.available && !image.pixels.empty()) {
 					out.normal = std::move(image);
 					out.hasNormal = true;
@@ -256,3 +256,4 @@ bool SplitNativeCamoName(const std::string& name, std::string& materialStem, std
 }
 
 } // namespace wb::assets
+
