@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <d3d11.h>
 #include <DirectXMath.h>
@@ -49,6 +49,9 @@ struct GpuMaterial {
 	float nativeUvScaleU = 1.0f;
 	float nativeUvScaleV = 1.0f;
 	float envMapScale = 0.04f;
+	// QUEUE-19 9i: the AW port's normal map is authored green-up (OpenGL); the tangent basis this
+	// converter writes needs the green flipped for those materials only (MWR/H1 maps do not).
+	bool flipNormalGreen = false;
 };
 
 struct GpuModel {
@@ -87,6 +90,7 @@ struct IconSettings {
 	float studioWeight = 1.0f;
 	float exposure = 1.0f;
 	float contrast = 1.40f;
+	float saturation = 1.40f;
 };
 
 // Owns the D3D11 device, the grid pipeline and the model pipeline. The 3D scene is always
@@ -235,6 +239,8 @@ private:
 };
 
 } // namespace wb
+
+
 
 
 

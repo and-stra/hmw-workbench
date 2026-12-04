@@ -1,4 +1,4 @@
-﻿#include "render/renderer.h"
+#include "render/renderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,6 +65,7 @@ cbuffer ModelConstants : register(b0)
 cbuffer CamoConstants : register(b2)
 {
     float4 gSurfaceCamo;
+    float4 gMaterialFlags;
 };
 
 cbuffer IconConstants : register(b3)
@@ -122,6 +123,7 @@ float4 PSMainIcon(PSInput input) : SV_TARGET
 {
     float3 albedo = gAlbedo.Sample(gLinear, input.uv).rgb;
     float2 normalXY = gNormalMap.Sample(gLinear, input.uv).xy * 2.0f - 1.0f;
+    if (gMaterialFlags.x > 0.5f) { normalXY.y = -normalXY.y; } // AW green-up maps (QUEUE-19 9i)
     float4 specSample = gSpecMap.Sample(gLinear, input.uv);
 
     if (gSurfaceCamo.x > 0.0f)
@@ -228,6 +230,9 @@ float4 PSFullscreen(VSOut input) : SV_TARGET
     // Studio contrast on the encoded image: the stock MWR icons run darker shadows / brighter
     // highlights than a plain lit render (p5 ~0.05-0.08, p95 0.59-0.84).
     colour = saturate((colour - 0.5f) * gParams.y + 0.5f);
+    // Studio saturation: the stock MWR icons keep a little colour in the metal (mean sat 0.069+).
+    const float luma = dot(colour, float3(0.2126f, 0.7152f, 0.0722f));
+    colour = saturate(luma + (colour - luma) * gParams.z);
     return float4(colour, saturate(alpha));
 }
 )";
@@ -247,6 +252,7 @@ cbuffer CamoConstants : register(b2)
 {
     // x strength (0 = off), y/z decalParams1 UV scale, w envMapParms scale
     float4 gSurfaceCamo;
+    float4 gMaterialFlags; // x: flip the normal-map green (AW `_ctq_s1` materials)
 };
 
 #define MAX_BONES 256
@@ -341,6 +347,7 @@ float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 albedo = gAlbedo.Sample(gLinear, input.uv).rgb;
     float2 normalXY = gNormalMap.Sample(gLinear, input.uv).xy * 2.0f - 1.0f;
+    if (gMaterialFlags.x > 0.5f) { normalXY.y = -normalXY.y; } // AW green-up maps (QUEUE-19 9i)
     float specularMask = gSpecMap.Sample(gLinear, input.uv).r;
     float camoMask = 0.0f;
 
@@ -410,6 +417,7 @@ struct alignas(16) ModelConstants {
 
 struct alignas(16) CamoConstants {
 	DirectX::XMFLOAT4 surfaceCamo;
+	DirectX::XMFLOAT4 materialFlags;
 };
 
 // QUEUE-19 icon mode constants (b3 of the icon pixel shader).
@@ -432,7 +440,7 @@ struct alignas(16) DownsampleConstants {
 
 static_assert(sizeof(assets::SurfaceVertex) == 72);
 static_assert(sizeof(ModelConstants) == 192);
-static_assert(sizeof(CamoConstants) == 16);
+static_assert(sizeof(CamoConstants) == 32);
 constexpr UINT kMaxBones = 256;
 
 bool CompileShader(const char* source, const char* entryPoint, const char* target, ID3DBlob** blob) {
@@ -1278,6 +1286,8 @@ void Renderer::RenderModel(const GpuModel& model, const Camera& camera, bool wir
 
 		CamoConstants camoConstants = {};
 		camoConstants.surfaceCamo = DirectX::XMFLOAT4(strength, scaleU, scaleV, envScale);
+		camoConstants.materialFlags = DirectX::XMFLOAT4(
+		    material != nullptr && material->flipNormalGreen ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		if (FAILED(context_->Map(camoConstantBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 			break;
 		}
@@ -1362,6 +1372,9 @@ std::unique_ptr<GpuModel> Renderer::UploadModel(const assets::ModelAsset& model,
 		const assets::MaterialSlot& slot = model.materials[i];
 		GpuMaterial& material = gpu->materials[i];
 		material.name = slot.material.name;
+		// QUEUE-19 9i: the AW port's materials use the `_ctq_s1` technique family and their normal
+		// maps are green-up; the converter's tangent basis needs the green flipped for them.
+		material.flipNormalGreen = slot.material.techniqueSet.find("_ctq_s1") != std::string::npos;
 		material.camoUvScaleU = slot.material.decalScaleU > 0.0f ? slot.material.decalScaleU : 1.0f;
 		material.camoUvScaleV = slot.material.decalScaleV > 0.0f ? slot.material.decalScaleV : 1.0f;
 		material.envMapScale = slot.material.envMapScale;
@@ -1848,7 +1861,7 @@ bool Renderer::EndIconScene(std::vector<std::uint8_t>& rgba, int& width, int& he
 	}
 	DownsampleConstants constants = {};
 	constants.texel = {1.0f / static_cast<float>(renderWidth), 1.0f / static_cast<float>(renderHeight), 0.0f, 0.0f};
-	constants.params = {iconSettings_.exposure, iconSettings_.contrast, 0.0f, 0.0f};
+	constants.params = {iconSettings_.exposure, iconSettings_.contrast, iconSettings_.saturation, 0.0f};
 	std::memcpy(mapped.pData, &constants, sizeof(constants));
 	context_->Unmap(downscaleConstantBuffer_.Get(), 0);
 
