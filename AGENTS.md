@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 hmw-workbench: a lightweight Windows tool for porting content to HMW (H1 / MWR). It loads zonetool dumps, shows
 weapons on viewhands, plays animations, mounts HMW attachments, edits tags so attachments fit, previews camos.
@@ -16,19 +16,20 @@ The full plan, facts and milestones are in [docs/PLAN.md](docs/PLAN.md). Read it
 - If something in the plan is wrong or blocks you, stop and report it in the milestone file. Don't silently work around it.
 
 ## Paths
-- Repo: `C:\Games\cod-hwm\hmw-workbench`
-- `GAME` = `C:\Games\cod-hwm\Call of Duty Horizon Modern Warfare\Call of Duty Modern Warfare Remastered`
-- Crossbow port dump: `GAME\zonetool\mod`; HMW dumps: `C:\Games\cod-hwm\refs\dumps\*`
-- H1 struct reference (read-only): `C:\Games\cod-hwm\cod-mwx\src\client\game\database.hpp`
-- zonetool: `GAME\zonetool.exe`, build in `C:\Games\cod-hwm\refs\tools\x64-zt\release`
+- Repo: `F:\hmw-workbench`
+- `GAME` = `F:\games\Call of Duty Modern Warfare Remastered`
+- Crossbow port dump: `GAME\zonetool\mod`; HMW dumps: `F:\refs\dumps\*`
+- H1 struct reference (read-only): `F:\hmw-client\src\client\game\database.hpp`
+- zonetool: `GAME\zonetool.exe`, build in `F:\x64-zt (source; the built exe is GAME\x64zt.exe)`
 
 ## Rules
-- Write only inside `C:\Games\cod-hwm\hmw-workbench`. Everything else is read-only.
-- **Never modify `C:\Games\cod-hwm\cod-mwx`**: other agents work there. Don't build it, don't run its scripts.
+- Write only inside `F:\hmw-workbench`. Everything else is read-only.
+- **Never modify `F:\hmw-client`**: other agents work there. Don't build it, don't run its scripts.
 - Never change game files, `.ff`, `.pak`, zones or existing dumps. Exceptions: a new dump folder under `GAME\dump\`
   (M2), and `.xmb` saves in M5 with a `.bak` copy first.
-- Keep at least 20 GB free on C:. Never copy or extract outside `C:\Games\cod-hwm`.
+- Keep at least 20 GB free on F:. Never copy or extract outside `F:\`.
 - Dependencies only as git submodules from their official repositories.
 - C++20, MSVC warnings level 4, no warnings in our code. Keep asset readers free of D3D code (`src/assets`).
 - Porting knowledge: every reusable finding goes into `docs\porting\guide.md` (engine/tool rules, errors and fixes),
   source-game specifics into `docs\porting\<game>.md` (e.g. `aw.md`). Follow the "How to document" rules there.
+

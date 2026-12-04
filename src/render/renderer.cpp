@@ -48,6 +48,187 @@ float4 PSMain(PSInput input) : SV_TARGET
 }
 )";
 
+// QUEUE-19 icon mode pixel shader: linear HDR, three studio lights in view space, hemisphere
+// ambient, a two-band studio reflection for dark metal, no gamma encode (the downsample pass
+// tonemaps and sRGB-encodes).
+constexpr char kIconPixelShader[] = R"(
+cbuffer ModelConstants : register(b0)
+{
+    row_major float4x4 gViewProjection;
+    row_major float4x4 gWorld;
+    float4 gCameraPosition;
+    float4 gLightDirection;
+    float4 gParams;
+    float4 gTint;
+};
+
+cbuffer CamoConstants : register(b2)
+{
+    float4 gSurfaceCamo;
+};
+
+cbuffer IconConstants : register(b3)
+{
+    row_major float4x4 gView;
+    float4 gKeyDirIntensity;
+    float4 gKeyColor;
+    float4 gFillDirIntensity;
+    float4 gFillColor;
+    float4 gRimDirIntensity;
+    float4 gRimColor;
+    float4 gAmbient;
+    float4 gStudio;
+};
+
+Texture2D gAlbedo : register(t0);
+Texture2D gNormalMap : register(t1);
+Texture2D gSpecMap : register(t2);
+Texture2D gCamo : register(t3);
+Texture2D gCamoMask : register(t4);
+Texture2D gCamoNormal : register(t5);
+Texture2D gCamoSpec : register(t6);
+Texture2D gCamoEnv : register(t7);
+Texture2D gCamoEmissive : register(t8);
+SamplerState gLinear : register(s0);
+
+struct PSInput
+{
+    float4 position : SV_POSITION;
+    float3 worldPosition : TEXCOORD0;
+    float3 normal : TEXCOORD1;
+    float3 tangent : TEXCOORD2;
+    float3 bitangent : TEXCOORD3;
+    float2 uv : TEXCOORD4;
+};
+
+#define PI 3.14159265f
+
+float3 StudioLight(float3 n, float3 v, float3 albedo, float3 f0, float gloss, float4 dirIntensity,
+                   float3 colour)
+{
+    const float3 l = normalize(dirIntensity.xyz);
+    const float ndl = saturate(dot(n, l));
+    const float3 h = normalize(l + v);
+    const float ndh = saturate(dot(n, h));
+    const float shininess = exp2(gloss * 11.0f) + 2.0f;
+    const float norm = (shininess + 8.0f) / (8.0f * PI);
+    const float3 fresnel = f0 + (1.0f - f0) * pow(1.0f - saturate(dot(h, v)), 5.0f);
+    const float3 diffuse = albedo * ndl;
+    const float3 specular = fresnel * norm * PI * pow(ndh, shininess) * ndl;
+    return (diffuse + specular) * colour * dirIntensity.w;
+}
+
+float4 PSMainIcon(PSInput input) : SV_TARGET
+{
+    float3 albedo = gAlbedo.Sample(gLinear, input.uv).rgb;
+    float2 normalXY = gNormalMap.Sample(gLinear, input.uv).xy * 2.0f - 1.0f;
+    float4 specSample = gSpecMap.Sample(gLinear, input.uv);
+
+    if (gSurfaceCamo.x > 0.0f)
+    {
+        const float2 camoUv = input.uv * gSurfaceCamo.yz;
+        const float camoMask = saturate(gCamoMask.Sample(gLinear, input.uv).r * gSurfaceCamo.x);
+        albedo = lerp(albedo, gCamo.Sample(gLinear, camoUv).rgb, camoMask);
+        normalXY = lerp(normalXY, gCamoNormal.Sample(gLinear, camoUv).xy * 2.0f - 1.0f, camoMask);
+        specSample = lerp(specSample, gCamoSpec.Sample(gLinear, camoUv), camoMask);
+    }
+
+    const float normalZ = sqrt(saturate(1.0f - dot(normalXY, normalXY)));
+    const float3 nWorld = normalize(input.tangent * normalXY.x + input.bitangent * normalXY.y +
+                                    input.normal * normalZ);
+    const float3 n = normalize(mul(nWorld, (float3x3)gView));
+    const float3 viewPosition = mul(float4(input.worldPosition, 1.0f), gView).xyz;
+    const float3 v = normalize(-viewPosition);
+
+    // H1 specular map: rgb = F0, a = gloss (falls back to a neutral plastic gloss when the dump
+    // has no gloss channel).
+    float gloss = specSample.a;
+    if (gloss < 0.02f || gloss > 0.995f)
+    {
+        gloss = 0.7f;
+    }
+    const float3 f0 = saturate(specSample.rgb * 0.6f + 0.02f);
+
+    const float hemi = saturate(n.y * 0.5f + 0.5f);
+    float3 colour = albedo * lerp(gAmbient.y, gAmbient.x, hemi);
+
+    colour += StudioLight(n, v, albedo, f0, gloss, gKeyDirIntensity, gKeyColor.rgb);
+    colour += StudioLight(n, v, albedo, f0, gloss, gFillDirIntensity, gFillColor.rgb);
+    colour += StudioLight(n, v, albedo, f0, gloss, gRimDirIntensity, gRimColor.rgb);
+
+    // Two-band studio reflection: dark metal gets its sheen from the fresnel edge, not the albedo.
+    const float3 reflected = reflect(-v, n);
+    const float up = saturate(reflected.y * 0.5f + 0.5f);
+    float3 env = lerp(gStudio.zzz, gStudio.yyy, saturate(1.0f - abs(reflected.y) * 4.0f));
+    env = lerp(env, gStudio.xxx, saturate((up - 0.5f) * 2.0f));
+    const float edge = pow(1.0f - saturate(dot(n, v)), 4.0f);
+    colour += env * (f0 + edge) * gloss * gStudio.w;
+
+    return float4(colour * gAmbient.z, 1.0f);
+}
+)";
+
+constexpr char kDownsampleShader[] = R"(
+cbuffer DownsampleConstants : register(b0)
+{
+    float4 gTexel;   // 1/width, 1/height of the 4x target
+    float4 gParams;  // x exposure, y 1/4
+};
+
+Texture2D gScene : register(t0);
+SamplerState gLinear : register(s0);
+
+struct VSOut
+{
+    float4 position : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+
+VSOut VSFullscreen(uint id : SV_VertexID)
+{
+    VSOut output;
+    const float2 uv = float2((id << 1) & 2, id & 2);
+    output.position = float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+    output.uv = uv;
+    return output;
+}
+
+float3 Aces(float3 x)
+{
+    const float a = 2.51f, b = 0.03f, c = 2.43f, d = 0.59f, e = 0.14f;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+}
+
+float4 PSFullscreen(VSOut input) : SV_TARGET
+{
+    // 4x4 box in linear space, premultiplied colour + alpha.
+    float3 colour = float3(0.0f, 0.0f, 0.0f);
+    float alpha = 0.0f;
+    [unroll]
+    for (int y = 0; y < 4; ++y)
+    {
+        [unroll]
+        for (int x = 0; x < 4; ++x)
+        {
+            const float2 offset = (float2(x, y) - 1.5f) * gTexel.xy;
+            const float4 sampleValue = gScene.Sample(gLinear, input.uv + offset);
+            colour += sampleValue.rgb;
+            alpha += sampleValue.a;
+        }
+    }
+    colour /= 16.0f;
+    alpha /= 16.0f;
+    if (alpha > 1.0e-4f)
+    {
+        colour /= alpha;
+    }
+    colour *= gParams.x;
+    colour = Aces(colour);
+    colour = pow(saturate(colour), 1.0f / 2.2f);
+    return float4(colour, saturate(alpha));
+}
+)";
+
 constexpr char kModelShader[] = R"(
 cbuffer ModelConstants : register(b0)
 {
@@ -226,6 +407,24 @@ struct alignas(16) ModelConstants {
 
 struct alignas(16) CamoConstants {
 	DirectX::XMFLOAT4 surfaceCamo;
+};
+
+// QUEUE-19 icon mode constants (b3 of the icon pixel shader).
+struct alignas(16) IconConstants {
+	DirectX::XMFLOAT4X4 view;
+	DirectX::XMFLOAT4 keyDirectionIntensity;
+	DirectX::XMFLOAT4 keyColor;
+	DirectX::XMFLOAT4 fillDirectionIntensity;
+	DirectX::XMFLOAT4 fillColor;
+	DirectX::XMFLOAT4 rimDirectionIntensity;
+	DirectX::XMFLOAT4 rimColor;
+	DirectX::XMFLOAT4 ambient; // x sky, y ground, z exposure
+	DirectX::XMFLOAT4 studio;  // x top, y horizon, z bottom, w weight
+};
+
+struct alignas(16) DownsampleConstants {
+	DirectX::XMFLOAT4 texel;
+	DirectX::XMFLOAT4 params; // x exposure
 };
 
 static_assert(sizeof(assets::SurfaceVertex) == 72);
@@ -588,6 +787,53 @@ bool Renderer::CreateModelResources() {
 		return false;
 	}
 
+	// QUEUE-19 icon mode: the studio pixel shader and the downsample/tonemap pass.
+	Microsoft::WRL::ComPtr<ID3DBlob> iconBlob;
+	if (!CompileShader(kIconPixelShader, "PSMainIcon", "ps_5_0", &iconBlob)) {
+		return false;
+	}
+	hr = device_->CreatePixelShader(iconBlob->GetBufferPointer(), iconBlob->GetBufferSize(), nullptr, &iconPs_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<ID3DBlob> downscaleVsBlob;
+	Microsoft::WRL::ComPtr<ID3DBlob> downscalePsBlob;
+	if (!CompileShader(kDownsampleShader, "VSFullscreen", "vs_5_0", &downscaleVsBlob) ||
+	    !CompileShader(kDownsampleShader, "PSFullscreen", "ps_5_0", &downscalePsBlob)) {
+		return false;
+	}
+	hr = device_->CreateVertexShader(downscaleVsBlob->GetBufferPointer(), downscaleVsBlob->GetBufferSize(),
+	                                 nullptr, &downscaleVs_);
+	if (FAILED(hr)) {
+		return false;
+	}
+	hr = device_->CreatePixelShader(downscalePsBlob->GetBufferPointer(), downscalePsBlob->GetBufferSize(),
+	                                nullptr, &downscalePs_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	D3D11_BUFFER_DESC iconDesc = {};
+	iconDesc.ByteWidth = sizeof(IconConstants);
+	iconDesc.Usage = D3D11_USAGE_DYNAMIC;
+	iconDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	iconDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	hr = device_->CreateBuffer(&iconDesc, nullptr, &iconConstantBuffer_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	D3D11_BUFFER_DESC downscaleDesc = {};
+	downscaleDesc.ByteWidth = sizeof(DownsampleConstants);
+	downscaleDesc.Usage = D3D11_USAGE_DYNAMIC;
+	downscaleDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	downscaleDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	hr = device_->CreateBuffer(&downscaleDesc, nullptr, &downscaleConstantBuffer_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
 	D3D11_RASTERIZER_DESC rasterDesc = {};
 	rasterDesc.FillMode = D3D11_FILL_SOLID;
 	rasterDesc.CullMode = D3D11_CULL_NONE;
@@ -881,6 +1127,28 @@ void Renderer::RenderModel(const GpuModel& model, const Camera& camera, bool wir
 	constants.params = DirectX::XMFLOAT4(48.0f, exposure, lightBoost_, 0.0f);
 	constants.tint = tint != nullptr ? *tint : DirectX::XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
 
+	if (iconMode_ && iconConstantBuffer_) {
+		IconConstants icon = {};
+		DirectX::XMStoreFloat4x4(&icon.view, camera.View());
+		icon.keyDirectionIntensity = {iconSettings_.keyDirection[0], iconSettings_.keyDirection[1],
+		                              iconSettings_.keyDirection[2], iconSettings_.keyIntensity};
+		icon.keyColor = {iconSettings_.keyColor[0], iconSettings_.keyColor[1], iconSettings_.keyColor[2], 1.0f};
+		icon.fillDirectionIntensity = {iconSettings_.fillDirection[0], iconSettings_.fillDirection[1],
+		                               iconSettings_.fillDirection[2], iconSettings_.fillIntensity};
+		icon.fillColor = {iconSettings_.fillColor[0], iconSettings_.fillColor[1], iconSettings_.fillColor[2], 1.0f};
+		icon.rimDirectionIntensity = {iconSettings_.rimDirection[0], iconSettings_.rimDirection[1],
+		                              iconSettings_.rimDirection[2], iconSettings_.rimIntensity};
+		icon.rimColor = {iconSettings_.rimColor[0], iconSettings_.rimColor[1], iconSettings_.rimColor[2], 1.0f};
+		icon.ambient = {iconSettings_.skyAmbient, iconSettings_.groundAmbient, iconSettings_.exposure, 0.0f};
+		icon.studio = {iconSettings_.studioTop, iconSettings_.studioHorizon, iconSettings_.studioBottom,
+		               iconSettings_.studioWeight};
+		D3D11_MAPPED_SUBRESOURCE iconMapped = {};
+		if (SUCCEEDED(context_->Map(iconConstantBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &iconMapped))) {
+			std::memcpy(iconMapped.pData, &icon, sizeof(icon));
+			context_->Unmap(iconConstantBuffer_.Get(), 0);
+		}
+	}
+
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if (FAILED(context_->Map(modelConstantBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 		return;
@@ -928,9 +1196,13 @@ void Renderer::RenderModel(const GpuModel& model, const Camera& camera, bool wir
 	context_->VSSetShader(modelVs_.Get(), nullptr, 0);
 	context_->VSSetConstantBuffers(0, 1, &constantBuffer);
 	context_->VSSetConstantBuffers(1, 1, &boneBuffer);
-	context_->PSSetShader(modelPs_.Get(), nullptr, 0);
+	// QUEUE-19 icon mode: the studio icon pixel shader and its b3 constants instead of the viewer.
+	context_->PSSetShader(iconMode_ ? iconPs_.Get() : modelPs_.Get(), nullptr, 0);
 	context_->PSSetConstantBuffers(0, 1, &constantBuffer);
 	context_->PSSetConstantBuffers(2, 1, &camoBuffer);
+	if (iconMode_) {
+		context_->PSSetConstantBuffers(3, 1, iconConstantBuffer_.GetAddressOf());
+	}
 	context_->PSSetSamplers(0, 1, &sampler);
 
 	for (std::size_t i = 0; i < model.surfaces.size(); ++i) {
@@ -1426,5 +1698,238 @@ void Renderer::Present() {
 	}
 }
 
+bool Renderer::EnsureIconTargets(int width, int height) {
+	if (width <= 0 || height <= 0) {
+		return false;
+	}
+	if (iconMsaaTexture_ && iconWidth_ == width && iconHeight_ == height) {
+		return true;
+	}
+	ReleaseIconTargets();
+	iconWidth_ = width;
+	iconHeight_ = height;
+
+	const UINT renderWidth = static_cast<UINT>(width * 4);
+	const UINT renderHeight = static_cast<UINT>(height * 4);
+
+	D3D11_TEXTURE2D_DESC colourDesc = {};
+	colourDesc.Width = renderWidth;
+	colourDesc.Height = renderHeight;
+	colourDesc.MipLevels = 1;
+	colourDesc.ArraySize = 1;
+	colourDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+	colourDesc.SampleDesc.Count = 4;
+	colourDesc.Usage = D3D11_USAGE_DEFAULT;
+	colourDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
+	HRESULT hr = device_->CreateTexture2D(&colourDesc, nullptr, &iconMsaaTexture_);
+	if (FAILED(hr)) {
+		std::fprintf(stderr, "icon: MSAA colour target failed: 0x%08lX\n", static_cast<unsigned long>(hr));
+		return false;
+	}
+	hr = device_->CreateRenderTargetView(iconMsaaTexture_.Get(), nullptr, &iconMsaaRtv_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	D3D11_TEXTURE2D_DESC depthDesc = {};
+	depthDesc.Width = renderWidth;
+	depthDesc.Height = renderHeight;
+	depthDesc.MipLevels = 1;
+	depthDesc.ArraySize = 1;
+	depthDesc.Format = DXGI_FORMAT_D32_FLOAT;
+	depthDesc.SampleDesc.Count = 4;
+	depthDesc.Usage = D3D11_USAGE_DEFAULT;
+	depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	hr = device_->CreateTexture2D(&depthDesc, nullptr, &iconDepthTexture_);
+	if (FAILED(hr)) {
+		return false;
+	}
+	hr = device_->CreateDepthStencilView(iconDepthTexture_.Get(), nullptr, &iconDepthDsv_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	D3D11_TEXTURE2D_DESC resolveDesc = colourDesc;
+	resolveDesc.SampleDesc.Count = 1;
+	resolveDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	hr = device_->CreateTexture2D(&resolveDesc, nullptr, &iconResolvedTexture_);
+	if (FAILED(hr)) {
+		return false;
+	}
+	hr = device_->CreateShaderResourceView(iconResolvedTexture_.Get(), nullptr, &iconResolvedSrv_);
+	if (FAILED(hr)) {
+		return false;
+	}
+
+	D3D11_TEXTURE2D_DESC outDesc = {};
+	outDesc.Width = static_cast<UINT>(width);
+	outDesc.Height = static_cast<UINT>(height);
+	outDesc.MipLevels = 1;
+	outDesc.ArraySize = 1;
+	outDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	outDesc.SampleDesc.Count = 1;
+	outDesc.Usage = D3D11_USAGE_DEFAULT;
+	outDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
+	hr = device_->CreateTexture2D(&outDesc, nullptr, &iconOutTexture_);
+	if (FAILED(hr)) {
+		return false;
+	}
+	hr = device_->CreateRenderTargetView(iconOutTexture_.Get(), nullptr, &iconOutRtv_);
+	return SUCCEEDED(hr);
+}
+
+void Renderer::ReleaseIconTargets() {
+	iconOutRtv_.Reset();
+	iconOutTexture_.Reset();
+	iconResolvedSrv_.Reset();
+	iconResolvedTexture_.Reset();
+	iconDepthDsv_.Reset();
+	iconDepthTexture_.Reset();
+	iconMsaaRtv_.Reset();
+	iconMsaaTexture_.Reset();
+}
+
+void Renderer::SetIconMode(bool enabled, const IconSettings& settings) {
+	iconMode_ = enabled;
+	iconSettings_ = settings;
+}
+
+bool Renderer::BeginIconScene(int width, int height) {
+	if (!EnsureIconTargets(width, height)) {
+		return false;
+	}
+	const float transparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+	context_->ClearRenderTargetView(iconMsaaRtv_.Get(), transparent);
+	context_->ClearDepthStencilView(iconDepthDsv_.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+	ID3D11RenderTargetView* renderTargets[] = {iconMsaaRtv_.Get()};
+	context_->OMSetRenderTargets(1, renderTargets, iconDepthDsv_.Get());
+
+	D3D11_VIEWPORT viewport = {};
+	viewport.Width = static_cast<float>(width * 4);
+	viewport.Height = static_cast<float>(height * 4);
+	viewport.MinDepth = 0.0f;
+	viewport.MaxDepth = 1.0f;
+	context_->RSSetViewports(1, &viewport);
+	context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	context_->RSSetState(solidState_.Get());
+	return true;
+}
+
+bool Renderer::EndIconScene(std::vector<std::uint8_t>& rgba, int& width, int& height) {
+	if (!iconOutTexture_ || !iconMsaaTexture_) {
+		return false;
+	}
+	const UINT renderWidth = static_cast<UINT>(iconWidth_ * 4);
+	const UINT renderHeight = static_cast<UINT>(iconHeight_ * 4);
+
+	context_->ResolveSubresource(iconResolvedTexture_.Get(), 0, iconMsaaTexture_.Get(), 0,
+	                             DXGI_FORMAT_R16G16B16A16_FLOAT);
+
+	ID3D11RenderTargetView* renderTargets[] = {iconOutRtv_.Get()};
+	context_->OMSetRenderTargets(1, renderTargets, nullptr);
+	D3D11_VIEWPORT viewport = {};
+	viewport.Width = static_cast<float>(iconWidth_);
+	viewport.Height = static_cast<float>(iconHeight_);
+	viewport.MinDepth = 0.0f;
+	viewport.MaxDepth = 1.0f;
+	context_->RSSetViewports(1, &viewport);
+	context_->IASetInputLayout(nullptr);
+	context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	context_->VSSetShader(downscaleVs_.Get(), nullptr, 0);
+	context_->PSSetShader(downscalePs_.Get(), nullptr, 0);
+
+	D3D11_MAPPED_SUBRESOURCE mapped = {};
+	if (FAILED(context_->Map(downscaleConstantBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+		return false;
+	}
+	DownsampleConstants constants = {};
+	constants.texel = {1.0f / static_cast<float>(renderWidth), 1.0f / static_cast<float>(renderHeight), 0.0f, 0.0f};
+	constants.params = {iconSettings_.exposure, 0.0f, 0.0f, 0.0f};
+	std::memcpy(mapped.pData, &constants, sizeof(constants));
+	context_->Unmap(downscaleConstantBuffer_.Get(), 0);
+
+	ID3D11Buffer* constantBuffer = downscaleConstantBuffer_.Get();
+	context_->VSSetConstantBuffers(0, 1, &constantBuffer);
+	context_->PSSetConstantBuffers(0, 1, &constantBuffer);
+	ID3D11ShaderResourceView* srv = iconResolvedSrv_.Get();
+	context_->PSSetShaderResources(0, 1, &srv);
+	ID3D11SamplerState* sampler = samplerState_.Get();
+	context_->PSSetSamplers(0, 1, &sampler);
+	context_->Draw(3, 0);
+
+	ID3D11ShaderResourceView* nullSrv = nullptr;
+	context_->PSSetShaderResources(0, 1, &nullSrv);
+
+	// Read the 8-bit icon image back (RGBA, top-down).
+	D3D11_TEXTURE2D_DESC desc = {};
+	iconOutTexture_->GetDesc(&desc);
+	desc.Usage = D3D11_USAGE_STAGING;
+	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	desc.BindFlags = 0;
+	Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+	HRESULT hr = device_->CreateTexture2D(&desc, nullptr, &staging);
+	if (FAILED(hr)) {
+		return false;
+	}
+	context_->CopyResource(staging.Get(), iconOutTexture_.Get());
+	if (FAILED(context_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+		return false;
+	}
+	const std::size_t rowBytes = static_cast<std::size_t>(iconWidth_) * 4;
+	rgba.resize(rowBytes * static_cast<std::size_t>(iconHeight_));
+	for (int y = 0; y < iconHeight_; ++y) {
+		std::memcpy(rgba.data() + static_cast<std::size_t>(y) * rowBytes,
+		            static_cast<const std::uint8_t*>(mapped.pData) + static_cast<std::size_t>(y) * mapped.RowPitch,
+		            rowBytes);
+	}
+	context_->Unmap(staging.Get(), 0);
+	iconPixels_ = rgba;
+	width = iconWidth_;
+	height = iconHeight_;
+	return true;
+}
+
+bool Renderer::SaveIconPng(const std::filesystem::path& path) {
+	if (iconPixels_.empty() || iconWidth_ <= 0 || iconHeight_ <= 0) {
+		return false;
+	}
+	return SavePixelsToPng(path, iconPixels_, iconWidth_, iconHeight_, DXGI_FORMAT_R8G8B8A8_UNORM);
+}
+
+bool Renderer::SaveIconTga(const std::filesystem::path& path) {
+	if (iconPixels_.empty() || iconWidth_ <= 0 || iconHeight_ <= 0) {
+		return false;
+	}
+	// Uncompressed 32-bit BGRA TGA: image type 2, 8 alpha bits + top-left origin (0x28), straight
+	// alpha. x64-zt reads it through LoadFromTGAFile (no WIC/COM).
+	std::vector<std::uint8_t> header(18, 0);
+	header[2] = 2;
+	header[12] = static_cast<std::uint8_t>(iconWidth_ & 0xFF);
+	header[13] = static_cast<std::uint8_t>((iconWidth_ >> 8) & 0xFF);
+	header[14] = static_cast<std::uint8_t>(iconHeight_ & 0xFF);
+	header[15] = static_cast<std::uint8_t>((iconHeight_ >> 8) & 0xFF);
+	header[16] = 32;
+	header[17] = 0x28;
+
+	std::FILE* file = nullptr;
+	if (fopen_s(&file, path.string().c_str(), "wb") != 0 || file == nullptr) {
+		return false;
+	}
+	std::fwrite(header.data(), 1, header.size(), file);
+	const std::size_t pixels = static_cast<std::size_t>(iconWidth_) * static_cast<std::size_t>(iconHeight_);
+	for (std::size_t i = 0; i < pixels; ++i) {
+		const std::uint8_t r = iconPixels_[i * 4 + 0];
+		const std::uint8_t g = iconPixels_[i * 4 + 1];
+		const std::uint8_t b = iconPixels_[i * 4 + 2];
+		const std::uint8_t a = iconPixels_[i * 4 + 3];
+		const std::uint8_t bgra[4] = {b, g, r, a};
+		std::fwrite(bgra, 1, 4, file);
+	}
+	std::fclose(file);
+	return true;
+}
+
 } // namespace wb
+
 

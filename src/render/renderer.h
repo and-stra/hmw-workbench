@@ -67,6 +67,27 @@ struct GpuModel {
 	DirectX::XMFLOAT3 boundsHalf{1.0f, 1.0f, 1.0f};
 };
 
+// QUEUE-19 icon mode: the studio lighting preset (view space, so it survives any yaw), exposure
+// and ambient used by the icon pixel shader.
+struct IconSettings {
+	float keyDirection[3] = {-0.55f, 0.65f, 0.52f};
+	float keyIntensity = 2.4f;
+	float keyColor[3] = {1.0f, 0.98f, 0.95f};
+	float fillDirection[3] = {0.6f, -0.25f, 0.75f};
+	float fillIntensity = 0.35f;
+	float fillColor[3] = {0.85f, 0.9f, 1.0f};
+	float rimDirection[3] = {0.2f, 0.55f, -0.8f};
+	float rimIntensity = 1.2f;
+	float rimColor[3] = {1.0f, 1.0f, 1.0f};
+	float skyAmbient = 0.06f;
+	float groundAmbient = 0.02f;
+	float studioTop = 0.9f;
+	float studioHorizon = 0.25f;
+	float studioBottom = 0.03f;
+	float studioWeight = 1.0f;
+	float exposure = 1.0f;
+};
+
 // Owns the D3D11 device, the grid pipeline and the model pipeline. The 3D scene is always
 // rendered into an offscreen colour target, which is shown in the ImGui viewport or saved
 // by the headless screenshot path.
@@ -85,6 +106,15 @@ public:
 	// QUEUE-19 icons: multiplies the albedo term (default 1). Dark ported weapons (the AW
 	// crossbow) need ~3 to read like the bright MWR icons.
 	void SetLightBoost(float boost);
+
+	// QUEUE-19 icon mode: switch the model pixel shader to the studio icon shader and start/end
+	// a 4x supersampled HDR render (width/height are the OUTPUT pixels).
+	void SetIconMode(bool enabled, const IconSettings& settings);
+	bool BeginIconScene(int width, int height);
+	// Resolves, downsamples + tonemaps into the icon image; returns the RGBA pixels.
+	bool EndIconScene(std::vector<std::uint8_t>& rgba, int& width, int& height);
+	bool SaveIconPng(const std::filesystem::path& path);
+	bool SaveIconTga(const std::filesystem::path& path);
 	void RenderGrid(const Camera& camera);
 	void RenderModel(const GpuModel& model, const Camera& camera, bool wireframe,
 	                 const std::vector<bool>* visibleSurfaces, float exposure = 1.0f,
@@ -137,6 +167,29 @@ private:
 
 	float clearColor_[4] = {0.105f, 0.115f, 0.135f, 1.0f};
 	float lightBoost_ = 1.0f;
+
+	// QUEUE-19 icon mode: HDR render target (4x size, 4x MSAA), resolve + 4x4 downsample with
+	// ACES tonemap/sRGB encode, then an 8-bit icon image that PNG/TGA writers save.
+	bool EnsureIconTargets(int width, int height);
+	void ReleaseIconTargets();
+	bool iconMode_ = false;
+	IconSettings iconSettings_;
+	ComPtr<ID3D11PixelShader> iconPs_;
+	ComPtr<ID3D11Buffer> iconConstantBuffer_;
+	ComPtr<ID3D11Texture2D> iconMsaaTexture_;
+	ComPtr<ID3D11RenderTargetView> iconMsaaRtv_;
+	ComPtr<ID3D11Texture2D> iconDepthTexture_;
+	ComPtr<ID3D11DepthStencilView> iconDepthDsv_;
+	ComPtr<ID3D11Texture2D> iconResolvedTexture_;
+	ComPtr<ID3D11ShaderResourceView> iconResolvedSrv_;
+	ComPtr<ID3D11Texture2D> iconOutTexture_;
+	ComPtr<ID3D11RenderTargetView> iconOutRtv_;
+	ComPtr<ID3D11VertexShader> downscaleVs_;
+	ComPtr<ID3D11PixelShader> downscalePs_;
+	ComPtr<ID3D11Buffer> downscaleConstantBuffer_;
+	int iconWidth_ = 0;
+	int iconHeight_ = 0;
+	std::vector<std::uint8_t> iconPixels_;
 
 	ComPtr<ID3D11Device> device_;
 	ComPtr<ID3D11DeviceContext> context_;

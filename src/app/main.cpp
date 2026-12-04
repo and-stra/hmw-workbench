@@ -87,6 +87,9 @@ struct Options {
 	int sheet = 0;
 	bool hasGrid = false;
 	bool gridEnabled = true;
+	// QUEUE-19 icons: a one-shot icon render (three MWR sizes, TGA + PNG) into -out <dir>.
+	bool icon = false;
+	std::filesystem::path iconOutDir;
 	// QUEUE-19 icons: "transparent" keeps alpha 0 in the PNG, "#rrggbb" is a flat background.
 	std::string background;
 	float lightBoost = 1.0f;
@@ -621,6 +624,21 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 	shot.sheet = options.sheet;
 	shot.grid = options.hasGrid ? options.gridEnabled : true;
 	shot.lightBoost = options.lightBoost;
+	// QUEUE-19 icon mode: -icon renders the studio icon (TGA/PNG). With -out <dir> it writes the
+	// three MWR sizes named <weapon>_icon_cac/_icon_header/_icon_hud.tga + .png.
+	if (options.icon && !options.iconOutDir.empty()) {
+		const std::string name = !options.weaponName.empty() ? options.weaponName
+		                         : (!options.modelName.empty() ? options.modelName : "icon");
+		std::string iconError;
+		if (!wb::RenderIconSet(workbench, renderer, name, options.iconOutDir, iconError)) {
+			std::fprintf(stderr, "icon: %s\n", iconError.c_str());
+			return 1;
+		}
+		std::printf("wrote %s\\%s_icon_{cac,header,hud}.tga/.png\n", options.iconOutDir.string().c_str(),
+		            name.c_str());
+		return 0;
+	}
+	shot.icon = options.icon;
 	if (options.background == "transparent") {
 		shot.clearColor[0] = 0.0f;
 		shot.clearColor[1] = 0.0f;
@@ -1223,6 +1241,18 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			options.gridEnabled = false;
 		} else if (arg == L"-alpha") {
 			options.background = "transparent";
+		} else if (arg == L"-icon") {
+			// QUEUE-19 icon mode: studio render; with -out <dir> the three MWR icon sizes.
+			options.icon = true;
+			options.mode = Mode::Screenshot;
+		} else if (arg == L"-out") {
+			const wchar_t* value = nextValue();
+			if (value == nullptr) {
+				std::fputs("-out needs a directory\n", stderr);
+				valid = false;
+			} else {
+				options.iconOutDir = std::filesystem::path(value);
+			}
 		} else if (arg == L"-bg") {
 			const wchar_t* value = nextValue();
 			if (value == nullptr) {
@@ -1297,9 +1327,9 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 		return 2;
 	}
 	if (options.mode == Mode::Screenshot && options.screenshotPath.empty() && !options.poseDump &&
-	    !options.fitCrossbow) {
+	    !options.fitCrossbow && !(options.icon && !options.iconOutDir.empty())) {
 		EnsureHeadlessConsole();
-		std::fputs("-screenshot needs a file name\n", stderr);
+		std::fputs("-screenshot needs a file name (-icon -out <dir> works without it)\n", stderr);
 		CoUninitialize();
 		return 2;
 	}

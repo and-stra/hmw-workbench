@@ -295,6 +295,34 @@ How a weapon becomes selectable in HMW's MW2-style CAC (all verified in the HMW 
   `GAME\<name>.exe`. The install step in `build-mwx.bat` overwrites `GAME\mwx.exe` and mirrors `data\mwx` with
   `/MIR`, so it must not be used while another client owns those paths.
 
+## 9. Weapon icons (icon render mode, QUEUE-19)
+
+`hmw-workbench.exe -icon -weapon <def> -world -out <dir>` renders the MWR-style CAC/header/HUD
+icons: `<weapon>_icon_{cac,header,hud}.tga` (32-bit BGRA, top-left origin) and `.png` copies. For a
+standalone model use `-model <xmodel>` instead of `-weapon`. `-screenshot out.tga` with `-icon`
+renders a single icon frame.
+
+How it renders (`src/render/renderer.cpp`, `kIconPixelShader` + the downsample pass):
+- 4x the output size with 4x MSAA into an `R16G16B16A16_FLOAT` target, cleared to (0,0,0,0);
+- albedo sampled as sRGB (linear light), normal map as before, spec map rgb = F0 and a = gloss;
+- three lights in VIEW space (so the preset survives any yaw): key (-0.55, 0.65, 0.52) 2.4 warm,
+  fill (0.6, -0.25, 0.75) 0.35 cool, rim (0.2, 0.55, -0.8) 1.2; hemisphere ambient 0.06/0.02; a
+  two-band studio reflection weighted by fresnel and gloss gives dark metal its sheen;
+- resolve, 4x4 box downsample in premultiplied linear space, ACES (Narkowicz) tonemap with an
+  `exposure` parameter, sRGB encode, straight alpha;
+- camera fov 10 (near-ortho), yaw 90, target = the model's bbox centre, distance = bbox fit x1.5
+  (the client trims to the alpha box and pads to the icon size, so nothing clips).
+
+Calibration (4 Dec 2026, crossbow + L118A, `tools\icons\icon-stats.ps1`): trimmed crossbow icon mean
+luminance 0.343 / p95 0.568 / mean saturation 0.061 / bbox 91.8% x 41.8%; L118A 0.585 / 0.784 /
+0.092 / 91.8% x 23%. The stock MWR icons are h1Image assets in HMW's zones and have no converter to
+hand, so the calibration is visual against the in-game CAC rows plus these numbers (contact sheet:
+`review\icons\contact-sheet-2.png`). Exposure stays 1.0 for the presets.
+
+TGA, not PNG: x64-zt's `gfx_image::parse_custom` loads `.png` through `LoadFromWICFile`, and WIC
+needs COM (`CoInitialize` appears nowhere in `F:\x64-zt\src`), so the PNG load fails and the build
+stores zonetool's 1x1 red placeholder. `LoadFromTGAFile`/`LoadFromDDSFile` do not use WIC.
+
 ## How to document (rule for every agent)
 
 After every milestone or whenever something cost more than ~15 minutes to figure out, add it:

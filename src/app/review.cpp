@@ -1,6 +1,7 @@
-#include "app/review.h"
+﻿#include "app/review.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -213,6 +214,48 @@ bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOp
 	renderer.SetClearColor(options.clearColor);
 	renderer.SetLightBoost(options.lightBoost);
 
+	// QUEUE-19 icon mode: a separate render path (studio shader, 4x HDR target, downsample +
+	// tonemap), saved as TGA (x64-zt) or PNG (review).
+	if (options.icon) {
+		IconSettings icon;
+		icon.exposure = options.iconExposure;
+		icon.keyIntensity = options.iconKeyIntensity;
+		icon.fillIntensity = options.iconFillIntensity;
+		icon.rimIntensity = options.iconRimIntensity;
+		icon.skyAmbient = options.iconSkyAmbient;
+		icon.groundAmbient = options.iconGroundAmbient;
+		renderer.SetIconMode(true, icon);
+
+		DirectX::XMFLOAT3 center = {};
+		DirectX::XMFLOAT3 half = {};
+		std::vector<std::uint8_t> pixels;
+		int iconWidth = 0;
+		int iconHeight = 0;
+		const bool rendered = workbench.RenderIconScene(width, height, options.iconYaw, options.iconPitch,
+		                                                options.iconMargin, center, half) &&
+		                      renderer.EndIconScene(pixels, iconWidth, iconHeight);
+		renderer.SetIconMode(false, IconSettings{});
+		if (!rendered) {
+			error = "icon render failed (load a weapon with -world first)";
+			return false;
+		}
+
+		std::error_code ec;
+		const std::filesystem::path parent = output.parent_path();
+		if (!parent.empty()) {
+			std::filesystem::create_directories(parent, ec);
+		}
+		std::string extension = output.extension().string();
+		std::transform(extension.begin(), extension.end(), extension.begin(),
+		               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		const bool saved = extension == ".tga" ? renderer.SaveIconTga(output) : renderer.SaveIconPng(output);
+		if (!saved) {
+			error = "failed to save " + output.string();
+			return false;
+		}
+		return true;
+	}
+
 	if (options.sheet > 0) {
 		return RenderContactSheet(workbench, renderer, options, output, error);
 	}
@@ -251,4 +294,46 @@ bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOp
 	return true;
 }
 
+bool RenderIconSet(commands::Workbench& workbench, Renderer& renderer, const std::string& name,
+                   const std::filesystem::path& outDir, std::string& error) {
+	struct Preset {
+		const char* suffix;
+		int width;
+		int height;
+	};
+	// MWR CAC sizes: the list cell and the header share 2:1, the HUD/kill feed is half that.
+	const Preset presets[] = {
+	    {"cac", 512, 256},
+	    {"header", 512, 256},
+	    {"hud", 256, 128},
+	};
+	std::error_code ec;
+	std::filesystem::create_directories(outDir, ec);
+	for (const Preset& preset : presets) {
+		ShotOptions options;
+		options.icon = true;
+		options.width = preset.width;
+		options.height = preset.height;
+		options.iconYaw = 90.0f;
+		options.iconPitch = 8.0f;
+		options.iconMargin = 1.5f;
+		const std::string base = name + "_icon_" + preset.suffix;
+		const std::filesystem::path tga = outDir / (base + ".tga");
+		if (!RenderShot(workbench, renderer, options, tga, error)) {
+			return false;
+		}
+		const std::filesystem::path png = outDir / (base + ".png");
+		if (!renderer.SaveIconPng(png)) {
+			error = "failed to save " + png.string();
+			return false;
+		}
+		std::printf("icon %s (%dx%d)\n", base.c_str(), preset.width, preset.height);
+	}
+	return true;
+}
+
 } // namespace wb
+
+
+
+

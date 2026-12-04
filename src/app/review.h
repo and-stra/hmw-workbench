@@ -26,9 +26,27 @@ struct ShotOptions {
 	bool grid = true;
 	float clearColor[4] = {0.105f, 0.115f, 0.135f, 1.0f};
 	float lightBoost = 1.0f;
+	// QUEUE-19 icon mode: the studio icon render (4x supersampled HDR, ACES tonemap, sRGB
+	// encode) with the MWR preset's framing and light tuning. The path decides the format:
+	// .tga -> uncompressed BGRA TGA (x64-zt reads it without COM), anything else -> PNG.
+	bool icon = false;
+	float iconYaw = 90.0f;
+	float iconPitch = 8.0f;
+	float iconMargin = 0.0f;
+	float iconExposure = 1.0f;
+	float iconKeyIntensity = 2.4f;
+	float iconFillIntensity = 0.35f;
+	float iconRimIntensity = 1.2f;
+	float iconSkyAmbient = 0.06f;
+	float iconGroundAmbient = 0.02f;
 };
 
 bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOptions& options,
                 const std::filesystem::path& output, std::string& error);
+
+// QUEUE-19 icon mode: render the three MWR icon sizes for the loaded weapon/world model into
+// outDir as <name>_icon_cac/_icon_header/_icon_hud.tga (x64-zt) plus .png copies (review).
+bool RenderIconSet(commands::Workbench& workbench, Renderer& renderer, const std::string& name,
+                   const std::filesystem::path& outDir, std::string& error);
 
 } // namespace wb

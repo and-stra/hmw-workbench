@@ -2229,6 +2229,48 @@ bool Workbench::RenderScene(int width, int height) {
 	return true;
 }
 
+bool Workbench::RenderIconScene(int width, int height, float yaw, float pitch, float margin,
+                                DirectX::XMFLOAT3& center, DirectX::XMFLOAT3& half) {
+	// QUEUE-19 icon mode: the weapon's world model only, framed by its bounding box (no hands,
+	// no grid, no attachments), into the renderer's 4x HDR target.
+	const GpuModel* model = gpuGun_ ? gpuGun_.get() : gpuModel_.get();
+	if (model == nullptr) {
+		return false;
+	}
+	center = model->boundsCenter;
+	half = model->boundsHalf;
+
+	// Side view: the model's forward is +X, so yaw 90 looks at its left side with the muzzle to
+	// the left of the icon. The distance fits the larger half extent with the preset margin.
+	const float fov = 10.0f;
+	const float aspect = static_cast<float>(width) / static_cast<float>(height);
+	const float halfHeight = half.z > 0.0f ? half.z : 1.0f;
+	const float halfWidth = half.x > 0.0f ? half.x : 1.0f;
+	const float tanHalf = std::tan(DirectX::XMConvertToRadians(fov * 0.5f));
+	const float fitHeight = halfHeight / tanHalf;
+	const float fitWidth = halfWidth / (tanHalf * aspect);
+	const float distance = std::max(fitHeight, fitWidth) * (1.0f + margin);
+
+	camera_.SetOrbitMode();
+	camera_.SetTarget(center);
+	camera_.SetYawPitch(yaw, pitch);
+	camera_.SetFov(fov);
+	camera_.SetDistance(distance);
+
+	if (!renderer_.BeginIconScene(width, height)) {
+		return false;
+	}
+	BuildPose();
+	std::printf("icon camera: target (%.2f %.2f %.2f) half (%.2f %.2f %.2f) yaw %.1f pitch %.1f "
+	            "fov %.1f dist %.2f\n",
+	            center.x, center.y, center.z, half.x, half.y, half.z, camera_.Yaw(), camera_.Pitch(),
+	            camera_.Fov(), camera_.Distance());
+	renderer_.RenderModel(*model, camera_, false, gpuGun_ ? &gunSurfaceVisible_ : nullptr,
+	                      settings_.exposure, nullptr,
+	                      gpuGun_ ? &gunPalette_ : &modelPalette_);
+	return true;
+}
+
 bool HasAnim(const std::vector<std::filesystem::path>& roots, const std::string& name) {
 	return assets::FindAnimFile(roots, name).has_value();
 }

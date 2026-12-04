@@ -279,6 +279,12 @@ public:
 	// target. The caller draws overlays and presents/saves.
 	bool RenderScene(int width, int height);
 
+	// QUEUE-19 icon mode: one icon frame (the weapon/world model only, no grid or hands) into the
+	// renderer's HDR icon target. Frames the model with the given orbit preset (yaw/pitch) and a
+	// margin, and returns the bbox for the caller's log.
+	bool RenderIconScene(int width, int height, float yaw, float pitch, float margin,
+	                     DirectX::XMFLOAT3& center, DirectX::XMFLOAT3& half);
+
 	// ---- state accessors (plain data only) ----
 	const scene::ViewmodelAsset* Viewmodel() const { return hasWeapon_ ? &viewmodel_ : nullptr; }
 	const assets::ModelAsset* Model() const { return hasModel_ ? &model_ : nullptr; }
