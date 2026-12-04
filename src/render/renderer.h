@@ -79,6 +79,12 @@ public:
 
 	// Scene pass (clears the target, then grid/model draws).
 	bool BeginScene(int width, int height);
+	// QUEUE-19 icons: the scene clear colour (default: the app's dark scene grey). A transparent
+	// colour gives a keyable alpha background for icon renders.
+	void SetClearColor(const float color[4]);
+	// QUEUE-19 icons: multiplies the albedo term (default 1). Dark ported weapons (the AW
+	// crossbow) need ~3 to read like the bright MWR icons.
+	void SetLightBoost(float boost);
 	void RenderGrid(const Camera& camera);
 	void RenderModel(const GpuModel& model, const Camera& camera, bool wireframe,
 	                 const std::vector<bool>* visibleSurfaces, float exposure = 1.0f,
@@ -128,6 +134,9 @@ private:
 	bool EnsureSceneTarget(int width, int height);
 	void ReleaseSceneTarget();
 	ComPtr<ID3D11ShaderResourceView> CreateTexture(const assets::ImageData& image, bool srgb, std::string& error);
+
+	float clearColor_[4] = {0.105f, 0.115f, 0.135f, 1.0f};
+	float lightBoost_ = 1.0f;
 
 	ComPtr<ID3D11Device> device_;
 	ComPtr<ID3D11DeviceContext> context_;

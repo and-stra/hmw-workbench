@@ -232,6 +232,9 @@ private:
 		    {"marktags", boolean("Label every weapon tag.")},
 		    {"caption", str("Caption drawn at the top left.")},
 		    {"sheet", integer("Contact sheet: N cells of the current animation instead of one frame.")},
+		    {"grid", boolean("Draw the ground grid (default true; icon renders pass false).")},
+		    {"background", str("'scene' (default dark grey), 'transparent' (alpha 0) or '#rrggbb'.")},
+		    {"light", number("Albedo/light boost (default 1; dark ported weapons need ~3 for icon renders).")},
 		    {"ads_align", boolean("Debug only: auto-align tag_ads to a mounted reticle in ADS (default false; hides real misalignment).")}};
 
 		return json::array({
@@ -737,6 +740,30 @@ private:
 		shot.markTags = args.value("marktags", false);
 		shot.caption = args.value("caption", "");
 		shot.sheet = std::clamp(args.value("sheet", 0), 0, 64);
+		shot.grid = args.value("grid", true);
+		shot.lightBoost = args.value("light", 1.0f);
+
+		// QUEUE-19 icons: a keyable background. "transparent" keeps alpha 0 in the PNG; "#rrggbb"
+		// is a flat colour (e.g. the MWR icon sheet's dark grey).
+		const std::string background = ToLower(args.value("background", "scene"));
+		if (background == "transparent" || background == "alpha") {
+			shot.clearColor[0] = 0.0f;
+			shot.clearColor[1] = 0.0f;
+			shot.clearColor[2] = 0.0f;
+			shot.clearColor[3] = 0.0f;
+		} else if (background.size() == 7 && background[0] == '#') {
+			const auto hex = [&background](std::size_t at) {
+				return static_cast<float>(std::stoi(background.substr(at, 2), nullptr, 16)) / 255.0f;
+			};
+			try {
+				shot.clearColor[0] = hex(1);
+				shot.clearColor[1] = hex(3);
+				shot.clearColor[2] = hex(5);
+				shot.clearColor[3] = 1.0f;
+			} catch (const std::exception&) {
+				return json{{"error", "background must be 'scene', 'transparent' or '#rrggbb'"}};
+			}
+		}
 
 		const bool hasYaw = args.contains("yaw") && args["yaw"].is_number();
 		const bool hasPitch = args.contains("pitch") && args["pitch"].is_number();

@@ -202,7 +202,7 @@ float4 PSMain(PSInput input) : SV_TARGET
     }
 
     // Linear lighting, then exposure and gamma encoding into the UNORM scene target.
-    float3 linearColor = albedo * (0.65f + 1.15f * ndl) + specular * float3(0.9f, 0.93f, 0.98f) +
+    float3 linearColor = albedo * gParams.z * (0.65f + 1.15f * ndl) + specular * float3(0.9f, 0.93f, 0.98f) +
                          environment + emissive;
     linearColor *= gParams.y;
     linearColor = pow(saturate(linearColor), 1.0f / 2.2f);
@@ -765,8 +765,7 @@ bool Renderer::BeginScene(int width, int height) {
 		return false;
 	}
 
-	const float clearColor[4] = {0.105f, 0.115f, 0.135f, 1.0f};
-	context_->ClearRenderTargetView(sceneRtv_.Get(), clearColor);
+	context_->ClearRenderTargetView(sceneRtv_.Get(), clearColor_);
 	context_->ClearDepthStencilView(depthDsv_.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 
 	ID3D11RenderTargetView* renderTargets[] = {sceneRtv_.Get()};
@@ -782,6 +781,16 @@ bool Renderer::BeginScene(int width, int height) {
 	context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
 	context_->RSSetState(solidState_.Get());
 	return true;
+}
+
+void Renderer::SetClearColor(const float color[4]) {
+	for (int i = 0; i < 4; ++i) {
+		clearColor_[i] = color[i];
+	}
+}
+
+void Renderer::SetLightBoost(float boost) {
+	lightBoost_ = boost > 0.0f ? boost : 1.0f;
 }
 
 void Renderer::RenderGrid(const Camera& camera) {
@@ -869,7 +878,7 @@ void Renderer::RenderModel(const GpuModel& model, const Camera& camera, bool wir
 		light.z /= lightLength;
 	}
 	constants.lightDirection = DirectX::XMFLOAT4(light.x, light.y, light.z, 0.0f);
-	constants.params = DirectX::XMFLOAT4(48.0f, exposure, 0.0f, 0.0f);
+	constants.params = DirectX::XMFLOAT4(48.0f, exposure, lightBoost_, 0.0f);
 	constants.tint = tint != nullptr ? *tint : DirectX::XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
 
 	D3D11_MAPPED_SUBRESOURCE mapped = {};

@@ -12,7 +12,7 @@ namespace wb {
 namespace {
 
 constexpr const char* kGameDir =
-    "C:\\Games\\cod-hwm\\Call of Duty Horizon Modern Warfare\\Call of Duty Modern Warfare Remastered";
+    "F:\\games\\Call of Duty Modern Warfare Remastered";
 
 std::string ToLower(std::string text) {
 	std::transform(text.begin(), text.end(), text.begin(),
@@ -49,6 +49,7 @@ float ClampFloat(float value, float low, float high) {
 Settings DefaultSettings() {
 	Settings settings;
 	settings.assetRoots = {
+	    std::string(kGameDir) + "\\zonetool\\hmw_weapons",
 	    std::string(kGameDir) + "\\zonetool\\mod",
 	    std::string(kGameDir) + "\\dump\\workbench_hmw_patch_common_mp",
 	    std::string(kGameDir) + "\\dump\\workbench_hmw_ar1",
@@ -58,9 +59,9 @@ Settings DefaultSettings() {
 	    std::string(kGameDir) + "\\dump\\workbench_hmw_rangers",
 	    std::string(kGameDir) + "\\dump\\workbench_hmw_dlc_factions",
 	    std::string(kGameDir) + "\\dump\\workbench_hmw_patch_common_mp_xsurface",
-	    "C:\\Games\\cod-hwm\\refs\\dumps\\hmw_patch_common_mp",
-	    "C:\\Games\\cod-hwm\\refs\\dumps\\patch_common_mp",
-	    "C:\\Games\\cod-hwm\\refs\\dumps\\*",
+	    "F:\\refs\\dumps\\hmw_patch_common_mp",
+	    "F:\\refs\\dumps\\patch_common_mp",
+	    "F:\\refs\\dumps\\*",
 	    std::string(kGameDir) + "\\dump\\*",
 	};
 	return settings;

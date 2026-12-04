@@ -87,6 +87,9 @@ struct Options {
 	int sheet = 0;
 	bool hasGrid = false;
 	bool gridEnabled = true;
+	// QUEUE-19 icons: "transparent" keeps alpha 0 in the PNG, "#rrggbb" is a flat background.
+	std::string background;
+	float lightBoost = 1.0f;
 	bool ads = false;
 	bool poseDump = false;
 	std::filesystem::path poseDumpPath;
@@ -163,7 +166,8 @@ void PrintUsage() {
 	    "                    [-hands <viewhands>] [-view firstperson|orbit] [-ads]\n"
 	    "                    [-attach <attachment>]... [-hidesurface <i,i,...>]\n"
 	    "                    [-anim <xanim>] [-time <seconds|fraction>] [-frac]\n"
-	    "                    [-sheet <n>] [-bones] [-wire] [-grid|-nogrid]\n"
+	    "                    [-sheet <n>] [-bones] [-wire] [-grid|-nogrid] [-alpha|-bg <#rrggbb>]\n"
+	    "                    [-light <boost>]\n"
 	    "                    [-width <n>] [-height <n>] [-yaw <deg>] [-pitch <deg>]\n"
 	    "                    [-dist <units>] [-fov <vertical deg>] [-exposure <n>]\n"
 	    "                    [-crosshair] [-marktags]\n"
@@ -615,6 +619,22 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 	shot.markTags = options.markTags;
 	shot.caption = options.caption;
 	shot.sheet = options.sheet;
+	shot.grid = options.hasGrid ? options.gridEnabled : true;
+	shot.lightBoost = options.lightBoost;
+	if (options.background == "transparent") {
+		shot.clearColor[0] = 0.0f;
+		shot.clearColor[1] = 0.0f;
+		shot.clearColor[2] = 0.0f;
+		shot.clearColor[3] = 0.0f;
+	} else if (options.background.size() == 7 && options.background[0] == '#') {
+		const auto hex = [&options](std::size_t at) {
+			return static_cast<float>(std::stoi(options.background.substr(at, 2), nullptr, 16)) / 255.0f;
+		};
+		shot.clearColor[0] = hex(1);
+		shot.clearColor[1] = hex(3);
+		shot.clearColor[2] = hex(5);
+		shot.clearColor[3] = 1.0f;
+	}
 	std::string shotError;
 	if (!wb::RenderShot(workbench, renderer, shot, output, shotError)) {
 		std::fprintf(stderr, "screenshot: %s\n", shotError.c_str());
@@ -1201,6 +1221,18 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 		} else if (arg == L"-nogrid") {
 			options.hasGrid = true;
 			options.gridEnabled = false;
+		} else if (arg == L"-alpha") {
+			options.background = "transparent";
+		} else if (arg == L"-bg") {
+			const wchar_t* value = nextValue();
+			if (value == nullptr) {
+				std::fputs("-bg needs #rrggbb\n", stderr);
+				valid = false;
+			} else {
+				options.background = std::filesystem::path(value).string();
+			}
+		} else if (arg == L"-light") {
+			valid = ParseFloatArg(nextValue(), options.lightBoost) && options.lightBoost > 0.0f;
 		} else if (arg == L"-width") {
 			valid = ParseIntArg(nextValue(), options.width) && options.width > 0;
 			options.hasWidth = valid;

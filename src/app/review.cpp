@@ -209,6 +209,9 @@ bool RenderShot(commands::Workbench& workbench, Renderer& renderer, const ShotOp
 	const int width = std::max(options.width, 1);
 	const int height = std::max(options.height, 1);
 	workbench.SetWireframe(options.wire);
+	workbench.SetShowGrid(options.grid);
+	renderer.SetClearColor(options.clearColor);
+	renderer.SetLightBoost(options.lightBoost);
 
 	if (options.sheet > 0) {
 		return RenderContactSheet(workbench, renderer, options, output, error);
