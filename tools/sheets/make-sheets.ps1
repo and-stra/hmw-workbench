@@ -12,6 +12,7 @@ param(
     [string[]]$Weapons = @(),
     [int]$Limit = 0,
     [int]$Camos = 8,
+    [string]$CamoList = '',
     [string]$Out = "F:\hmw-workspace\reports\sheets",
     [switch]$Quiet
 )
@@ -64,6 +65,17 @@ function Get-KitRefs {
 
 function Get-CamoNames {
     param([int]$Count)
+    if ($CamoList -and (Test-Path $CamoList)) {
+        # one camo material name per line (HMW's own camo names, from the zone dumps)
+        $out = @()
+        foreach ($line in (Get-Content $CamoList)) {
+            $name = $line.Trim()
+            if (-not $name -or $name.StartsWith("#")) { continue }
+            $out += [pscustomobject]@{ ref = $name; name = $name; material = $name }
+            if ($out.Count -ge $Count) { break }
+        }
+        return $out
+    }
     $rows = Import-Csv -Path $camotable -Header (1..23 | ForEach-Object { "c$_" })
     $out = @()
     foreach ($r in $rows) {
@@ -160,7 +172,18 @@ if ($Mode -eq "attach" -or $Mode -eq "all") {
 }
 
 if ($Mode -eq "camo" -or $Mode -eq "all") {
-    $camoList = Get-CamoNames $Camos
+    $camosToRender = @()
+    if ($CamoList -and (Test-Path $CamoList)) {
+        foreach ($line in (Get-Content $CamoList)) {
+            $name = $line.Trim()
+            if (-not $name -or $name.StartsWith("#")) { continue }
+            $camosToRender += [pscustomobject]@{ ref = $name; name = $name; material = $name }
+            if ($camosToRender.Count -ge $Camos) { break }
+        }
+    } else {
+        $camosToRender = @(Get-CamoNames $Camos)
+    }
+    if (-not $Quiet) { "camo list: $($camosToRender.Count) names" }
     foreach ($weapon in $Weapons) {
         $cells = @()
         $tmp = Join-Path $Out ("camo\_cells\" + $weapon)
@@ -168,7 +191,7 @@ if ($Mode -eq "camo" -or $Mode -eq "all") {
         $base = Join-Path $tmp "base.png"
         $err = Invoke-Render @("-weapon", $weapon) $base
         $cells += [pscustomobject]@{ file = $base; label = "base (no camo)"; flag = $err }
-        foreach ($camo in $camoList) {
+        foreach ($camo in $camosToRender) {
             $png = Join-Path $tmp ($camo.ref + ".png")
             $err = Invoke-Render @("-weapon", $weapon, "-camo", $camo.material) $png
             $cells += [pscustomobject]@{ file = $png; label = $camo.ref; flag = $err }
