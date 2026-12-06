@@ -160,12 +160,21 @@ std::optional<std::filesystem::path> FindImageFile(const std::vector<std::filesy
                                                    const std::string& name) {
 	const std::string clean = CleanName(name).string();
 	for (const auto& root : roots) {
-		const std::filesystem::path inImages = root / "images" / (clean + ".h1Image");
 		std::error_code ec;
+		// A streamed image keeps its pixels in <name>_streamN.pixels next to the header; the plain
+		// images/ copy is the header only. Prefer the streamed one when the payload is there,
+		// otherwise a streamed camo loads as "no loadable colour texture".
+		const std::filesystem::path inStreamed = root / "streamed_images" / (clean + ".h1Image");
+		if (std::filesystem::is_regular_file(inStreamed, ec) && !ec) {
+			const std::filesystem::path stream0 = root / "streamed_images" / (clean + "_stream0.pixels");
+			if (std::filesystem::is_regular_file(stream0, ec) && !ec) {
+				return inStreamed;
+			}
+		}
+		const std::filesystem::path inImages = root / "images" / (clean + ".h1Image");
 		if (std::filesystem::is_regular_file(inImages, ec) && !ec) {
 			return inImages;
 		}
-		const std::filesystem::path inStreamed = root / "streamed_images" / (clean + ".h1Image");
 		if (std::filesystem::is_regular_file(inStreamed, ec) && !ec) {
 			return inStreamed;
 		}
