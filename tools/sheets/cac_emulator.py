@@ -52,9 +52,9 @@ def load_asset_index():
     for path in glob.glob(os.path.join(GAME, "zone_source", "*.csv")) + \
             glob.glob(os.path.join(GAME, "asset_listing", "h1", "*.zone")):
         for row in read_csv(path):
-            if len(row) < 2 or not row[1].strip():
+            name = (row[1] or (row[2] if len(row) > 2 else "")).strip().lower()
+            if not name:
                 continue
-            name = row[1].strip().lower()
             if name.startswith("~") and "~" in name[1:]:
                 name = name.rsplit("~", 1)[0]
             index.setdefault((row[0].strip().lower(), name), os.path.basename(path))
