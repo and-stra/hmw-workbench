@@ -284,6 +284,9 @@ public:
 	// margin, and returns the bbox for the caller's log.
 	bool RenderIconScene(int width, int height, float yaw, float pitch, float margin,
 	                     DirectX::XMFLOAT3& center, DirectX::XMFLOAT3& half);
+	// Largest distance the current pose moves a bone of the loaded gun/model away from its bind
+	// pose (icon mode uses this to detect a viewmodel idle anim applied to a rigid world model).
+	float MaxGunBoneShift() const;
 
 	// ---- state accessors (plain data only) ----
 	const scene::ViewmodelAsset* Viewmodel() const { return hasWeapon_ ? &viewmodel_ : nullptr; }
@@ -346,6 +349,8 @@ private:
 	bool worldModel_ = false;
 	scene::ViewmodelAsset viewmodel_;
 	std::unique_ptr<GpuModel> gpuGun_;
+	std::vector<std::unique_ptr<GpuModel>> gpuGunParts_; // composite world-model parts
+	std::vector<DirectX::XMFLOAT4X4> gpuGunPartWorlds_;
 	std::unique_ptr<GpuModel> gpuHands_;
 	std::string weaponName_;
 	std::string weaponError_;
@@ -356,6 +361,8 @@ private:
 	bool hasModel_ = false;
 	assets::ModelAsset model_;
 	std::unique_ptr<GpuModel> gpuModel_;
+	std::vector<std::unique_ptr<GpuModel>> gpuModelParts_; // composite parts
+	std::vector<DirectX::XMFLOAT4X4> gpuModelPartWorlds_;
 	std::string modelName_;
 	std::string modelError_;
 	std::vector<bool> modelSurfaceVisible_;
@@ -371,6 +378,10 @@ private:
 	std::unique_ptr<assets::XModelDocument> document_;
 	bool documentIsWeapon_ = false;
 	bool adsAutoAlign_ = false; // off by default: auto-align hides real ADS misalignment
+	// Icon mode: build the pose without the weapon's idle anim (world models are rigid) and
+	// hide placeholder/decal surfaces.
+	bool restPose_ = false;
+	std::vector<bool> iconSurfaceVisible_;
 
 	// character (body + optional head + world weapon on a hand tag)
 	bool hasCharacter_ = false;

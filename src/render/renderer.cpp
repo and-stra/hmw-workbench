@@ -534,6 +534,7 @@ void Renderer::Shutdown() {
 	}
 	blackTexture_.Reset();
 	whiteTexture_.Reset();
+	greyTexture_.Reset();
 	flatNormalTexture_.Reset();
 	checkerTexture_.Reset();
 	samplerState_.Reset();
@@ -926,6 +927,10 @@ bool Renderer::CreateDefaultTextures() {
 	const std::uint8_t flatNormal[4] = {128, 128, 255, 255};
 	const std::uint8_t black[4] = {0, 0, 0, 255};
 	const std::uint8_t white[4] = {255, 255, 255, 255};
+	// Neutral mid grey for materials that carry no colour map of their own (H1 "2d" materials,
+	// e.g. the CM901's M4 foregrip, are tinted by the engine; without the tint the 1x1 `default`
+	// colour map shows up as a bright red part).
+	const std::uint8_t grey[4] = {96, 96, 96, 255};
 	auto make1x1 = [this](const std::uint8_t pixel[4], ComPtr<ID3D11ShaderResourceView>& out) {
 		D3D11_TEXTURE2D_DESC desc1 = {};
 		desc1.Width = 1;
@@ -946,7 +951,7 @@ bool Renderer::CreateDefaultTextures() {
 		return SUCCEEDED(device_->CreateShaderResourceView(texture1.Get(), nullptr, &out));
 	};
 	if (!make1x1(flatNormal, flatNormalTexture_) || !make1x1(black, blackTexture_) ||
-	    !make1x1(white, whiteTexture_)) {
+	    !make1x1(white, whiteTexture_) || !make1x1(grey, greyTexture_)) {
 		return false;
 	}
 	return true;
@@ -1390,6 +1395,12 @@ std::unique_ptr<GpuModel> Renderer::UploadModel(const assets::ModelAsset& model,
 			}
 		};
 		applyTexture(slot.colorImage, material.albedo, true);
+		// H1 "2d" materials (the CM901's `mc/mtl_weapon_m4_foregrip`) carry the 1x1 `default`
+		// colour map and are tinted by the engine at runtime; drawn as a lit texture that shows
+		// as a bright red part. Use a neutral grey for them.
+		if (slot.material.techniqueSet == "2d") {
+			material.albedo = greyTexture_;
+		}
 		applyTexture(slot.normalImage, material.normal, false);
 		applyTexture(slot.specularImage, material.specular, false);
 		applyTexture(slot.camoMaskImage, material.camoMask, false);

@@ -15,6 +15,8 @@ namespace {
 
 constexpr float kMinSpeed = 0.1f;
 constexpr float kMaxSpeed = 2.0f;
+// Icon mode: how far a world model's bones may move from their bind pose before the weapon's
+// idle viewmodel anim is treated as "not this model's anim" and the rest pose is rendered.
 
 DirectX::XMMATRIX BoneMatrix(const assets::BoneData& bone) {
 	DirectX::XMVECTOR quaternion = DirectX::XMLoadFloat4(&bone.worldQuat);
@@ -52,6 +54,25 @@ int FindModelBone(const assets::XModelData& model, const std::string& name) {
 		}
 	}
 	return -1;
+}
+
+// Composite parts are authored at their own origin with the part's root bone named after the
+// host bone (e.g. the M40A3 scope's tag_scope): attach the part at that bone of the host model.
+// World models are rigid, so the bind pose is the pose the icon mode renders.
+DirectX::XMFLOAT4X4 CompositePartWorld(const assets::XModelData& host, const assets::XModelData& part) {
+	DirectX::XMFLOAT4X4 world;
+	DirectX::XMStoreFloat4x4(&world, DirectX::XMMatrixIdentity());
+	if (part.bones.empty() || host.bones.empty()) {
+		return world;
+	}
+	const int hostBone = FindModelBone(host, part.bones.front().name);
+	if (hostBone < 0) {
+		return world;
+	}
+	const DirectX::XMMATRIX inverseRoot = DirectX::XMMatrixInverse(nullptr, BoneMatrix(part.bones.front()));
+	DirectX::XMStoreFloat4x4(
+	    &world, inverseRoot * BoneMatrix(host.bones[static_cast<std::size_t>(hostBone)]));
+	return world;
 }
 
 bool ModelHasBone(const assets::XModelData& model, const std::string& name) {
@@ -247,6 +268,7 @@ void Workbench::ClearWeapon() {
 	hasWeapon_ = false;
 	viewmodel_ = scene::ViewmodelAsset{};
 	gpuGun_.reset();
+	gpuGunParts_.clear();
 	gpuHands_.reset();
 	weaponError_.clear();
 	gunSurfaceVisible_.clear();
@@ -259,6 +281,7 @@ void Workbench::ClearModel() {
 	hasModel_ = false;
 	model_ = assets::ModelAsset{};
 	gpuModel_.reset();
+	gpuModelParts_.clear();
 	modelError_.clear();
 	modelSurfaceVisible_.clear();
 	if (!documentIsWeapon_) {
@@ -1519,6 +1542,15 @@ bool Workbench::LoadWeapon(const std::string& weapon, const std::string& hands, 
 
 	viewmodel_ = std::move(loaded);
 	gpuGun_ = std::move(gun);
+	gpuGunParts_.clear();
+	gpuGunPartWorlds_.clear();
+	for (const assets::ModelAsset& part : viewmodel_.gun.compositeParts) {
+		std::unique_ptr<GpuModel> partGpu = renderer_.UploadModel(part, uploadError);
+		if (partGpu) {
+			gpuGunParts_.push_back(std::move(partGpu));
+			gpuGunPartWorlds_.push_back(CompositePartWorld(viewmodel_.gun.model, part.model));
+		}
+	}
 	gpuHands_ = std::move(handsModel);
 	hasWeapon_ = true;
 	gunSurfaceVisible_.assign(viewmodel_.gun.surfaceSet.surfaces.size(), true);
@@ -1597,6 +1629,15 @@ bool Workbench::LoadModel(const std::string& model, std::string& error) {
 	}
 	model_ = std::move(loaded);
 	gpuModel_ = std::move(gpu);
+	gpuModelParts_.clear();
+	gpuModelPartWorlds_.clear();
+	for (const assets::ModelAsset& part : model_.compositeParts) {
+		std::unique_ptr<GpuModel> partGpu = renderer_.UploadModel(part, uploadError);
+		if (partGpu) {
+			gpuModelParts_.push_back(std::move(partGpu));
+			gpuModelPartWorlds_.push_back(CompositePartWorld(model_.model, part.model));
+		}
+	}
 	hasModel_ = true;
 	LoadEditableDocumentForModel(model_.model.name);
 	modelSurfaceVisible_.assign(model_.surfaceSet.surfaces.size(), true);
@@ -2038,6 +2079,10 @@ void Workbench::BuildPose() {
 
 	const assets::XAnimData* base = BaseAnim();
 	const assets::XAnimData* additive = AdditiveAnim();
+	if (restPose_) {
+		base = nullptr;
+		additive = nullptr;
+	}
 	float baseTime = static_cast<float>(time_);
 	if (additive_ && idleAnim_ && idleAnim_->Duration() > 0.0f) {
 		baseTime = static_cast<float>(std::fmod(time_, static_cast<double>(idleAnim_->Duration())));
@@ -2198,6 +2243,13 @@ bool Workbench::RenderScene(int width, int height) {
 		}
 		renderer_.RenderModel(*gpuGun_, camera_, wireframe_, &gunSurfaceVisible_, settings_.exposure, nullptr,
 		                      &gunPalette_);
+		for (std::size_t i = 0; i < gpuGunParts_.size(); ++i) {
+			if (gpuGunParts_[i]) {
+				renderer_.RenderModel(*gpuGunParts_[i], camera_, wireframe_, nullptr, settings_.exposure,
+				                      i < gpuGunPartWorlds_.size() ? &gpuGunPartWorlds_[i] : nullptr,
+				                      nullptr);
+			}
+		}
 		for (const AttachmentMount& mount : attachments_) {
 			if (mount.hidden) {
 				continue;
@@ -2224,9 +2276,37 @@ bool Workbench::RenderScene(int width, int height) {
 		if (modelVisible_) {
 			renderer_.RenderModel(*gpuModel_, camera_, wireframe_, &modelSurfaceVisible_, settings_.exposure,
 			                      nullptr, &modelPalette_);
+			for (std::size_t i = 0; i < gpuModelParts_.size(); ++i) {
+				if (gpuModelParts_[i]) {
+					renderer_.RenderModel(*gpuModelParts_[i], camera_, wireframe_, nullptr,
+					                      settings_.exposure,
+					                      i < gpuModelPartWorlds_.size() ? &gpuModelPartWorlds_[i]
+					                                                      : nullptr,
+					                      nullptr);
+				}
+			}
 		}
 	}
 	return true;
+}
+
+float Workbench::MaxGunBoneShift() const {
+	const assets::XModelData& model = gpuGun_ ? viewmodel_.gun.model : model_.model;
+	const std::vector<int>& boneMap = gpuGun_ ? pose_.gunBoneToPose : pose_.modelBoneToPose;
+	float maxShift = 0.0f;
+	for (std::size_t i = 0; i < model.bones.size() && i < boneMap.size(); ++i) {
+		const int index = boneMap[i];
+		if (index < 0 || static_cast<std::size_t>(index) >= pose_.bones.size()) {
+			continue;
+		}
+		const DirectX::XMFLOAT3& posed = pose_.bones[static_cast<std::size_t>(index)].worldPos;
+		const DirectX::XMFLOAT3& bind = model.bones[i].worldPos;
+		const float dx = posed.x - bind.x;
+		const float dy = posed.y - bind.y;
+		const float dz = posed.z - bind.z;
+		maxShift = std::max(maxShift, std::sqrt(dx * dx + dy * dy + dz * dz));
+	}
+	return maxShift;
 }
 
 bool Workbench::RenderIconScene(int width, int height, float yaw, float pitch, float margin,
@@ -2260,14 +2340,61 @@ bool Workbench::RenderIconScene(int width, int height, float yaw, float pitch, f
 	if (!renderer_.BeginIconScene(width, height)) {
 		return false;
 	}
+	// Icon mode renders a world model at its rest pose: the weapon's idle *viewmodel* anim is not
+	// this model's anim (it moves bones 5-25 units: the P226 left the frame, the M320 tilted, the
+	// T6 1911 posed wrong, the USP's magazine came out of the grip). The 42 icons shipped before
+	// were rendered with that anim; this render is the canonical bind pose for all of them.
 	BuildPose();
+	if (worldModel_) {
+		const float shift = MaxGunBoneShift();
+		restPose_ = true;
+		BuildPose();
+		restPose_ = false;
+		std::printf("icon pose: rest pose (the idle anim moves bones by %.2f)\n", shift);
+	}
 	std::printf("icon camera: target (%.2f %.2f %.2f) half (%.2f %.2f %.2f) yaw %.1f pitch %.1f "
 	            "fov %.1f dist %.2f\n",
 	            center.x, center.y, center.z, half.x, half.y, half.z, camera_.Yaw(), camera_.Pitch(),
 	            camera_.Fov(), camera_.Distance());
-	renderer_.RenderModel(*model, camera_, false, gpuGun_ ? &gunSurfaceVisible_ : nullptr,
+	if (gpuGun_) {
+		// Placeholder/decal materials (HMW's `*_sticker_placeholder`, decal blends) are not
+		// part of the weapon in game; drawn opaque they leave the ak74u's red patch.
+		iconSurfaceVisible_ = gunSurfaceVisible_;
+		const assets::ModelAsset& gun = viewmodel_.gun;
+		for (std::size_t i = 0; i < iconSurfaceVisible_.size() &&
+		                        i < gun.surfaceSet.surfaces.size(); ++i) {
+			const int materialIndex = gun.surfaceSet.surfaces[i].materialIndex;
+			if (materialIndex < 0 ||
+			    static_cast<std::size_t>(materialIndex) >= gun.materials.size()) {
+				continue;
+			}
+			const std::string& materialName =
+			    gun.materials[static_cast<std::size_t>(materialIndex)].material.name;
+			const std::string lower = ToLower(materialName);
+			if (lower.find("placeholder") != std::string::npos ||
+			    lower.find("sticker") != std::string::npos ||
+			    lower.find("decal") != std::string::npos) {
+				iconSurfaceVisible_[i] = false;
+			}
+		}
+	}
+	renderer_.RenderModel(*model, camera_, false, gpuGun_ ? &iconSurfaceVisible_ : nullptr,
 	                      settings_.exposure, nullptr,
 	                      gpuGun_ ? &gunPalette_ : &modelPalette_);
+	for (std::size_t i = 0; i < gpuGunParts_.size(); ++i) {
+		if (gpuGunParts_[i]) {
+			renderer_.RenderModel(*gpuGunParts_[i], camera_, false, nullptr, settings_.exposure,
+			                      i < gpuGunPartWorlds_.size() ? &gpuGunPartWorlds_[i] : nullptr,
+			                      nullptr);
+		}
+	}
+	for (std::size_t i = 0; i < gpuModelParts_.size(); ++i) {
+		if (gpuModelParts_[i]) {
+			renderer_.RenderModel(*gpuModelParts_[i], camera_, false, nullptr, settings_.exposure,
+			                      i < gpuModelPartWorlds_.size() ? &gpuModelPartWorlds_[i] : nullptr,
+			                      nullptr);
+		}
+	}
 	return true;
 }
 
@@ -2298,7 +2425,9 @@ bool LoadModelForInfo(const std::vector<std::filesystem::path>& roots, const std
 		error = "model not found: " + name;
 		return false;
 	}
-	return assets::LoadModelAssetFromFile(*path, roots, out, error, false);
+	// -info loads the textures too, so the picked color/normal/specular lines show the
+	// images the renderer would use (a placeholder red color map shows up here).
+	return assets::LoadModelAssetFromFile(*path, roots, out, error, true);
 }
 
 bool BuildFitReport(const std::vector<std::filesystem::path>& roots, const std::string& weaponName,

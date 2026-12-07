@@ -236,6 +236,7 @@ private:
 	ComPtr<ID3D11ShaderResourceView> flatNormalTexture_;
 	ComPtr<ID3D11ShaderResourceView> blackTexture_;
 	ComPtr<ID3D11ShaderResourceView> whiteTexture_;
+	ComPtr<ID3D11ShaderResourceView> greyTexture_;
 };
 
 } // namespace wb

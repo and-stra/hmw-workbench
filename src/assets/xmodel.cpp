@@ -83,7 +83,7 @@ XModelData ParseXModel(AssetStream& stream) {
 
 	(void)stream.ReadArray<std::uint64_t>(); // composite model pointers
 	for (std::uint32_t i = 0; i < raw.numCompositeModels; ++i) {
-		(void)stream.ReadAssetName();
+		model.compositeModels.push_back(stream.ReadAssetName());
 	}
 
 	(void)stream.ReadAssetName(); // skeletonScript

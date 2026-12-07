@@ -31,7 +31,7 @@ std::optional<std::filesystem::path> FindRelativeFile(const std::vector<std::fil
 	return std::nullopt;
 }
 
-int ScoreTexture(const std::string& image, std::uint8_t semantic) {
+int ScoreTexture(const std::string& image, std::uint8_t semantic, std::uint32_t typeHash) {
 	const std::string lower = ToLower(image);
 	int score = 0;
 	const auto has = [&lower](const char* needle) { return lower.find(needle) != std::string::npos; };
@@ -39,19 +39,35 @@ int ScoreTexture(const std::string& image, std::uint8_t semantic) {
 		const std::size_t length = std::strlen(suffix);
 		return lower.size() >= length && lower.compare(lower.size() - length, length, suffix) == 0;
 	};
-	const bool camoOverlay = has("camo") || has("transparent");
+	const bool camoOverlay = has("camo") || has("transparent") || has("placeholder");
 
 	if (semantic == 2) {
+		// The exact slots of the H1/H2 camo-ready materials decide: "c" is the base colour the
+		// game shows with no camo selected, dc1 is the camo design (camo_transparent_col, a red
+		// placeholder), "m" is the camo mask. Name scoring alone picked the placeholder for the
+		// guns whose part is called "..._details_camo" ("detail" scored -15): the AA-12/F2000
+		// red barrel and magazine. (REPLY-Q20-7b part 2.)
+		if (typeHash == kTextureTypeColorC) {
+			score += 30;
+		} else if (typeHash == kTextureTypeColor1) {
+			score -= 25;
+		} else if (typeHash == kTextureTypeColorM) {
+			score -= 40;
+		}
 		if (ends("_c") || ends("_col") || ends("_color")) {
 			score += 10;
 		} else if (has("col")) {
 			score += 6;
 		}
-		if (camoOverlay || has("mask") || has("detail") || has("spc") || has("nml") || has("occ") ||
-		    has("env")) {
+		if (camoOverlay || has("mask") || has("spc") || has("nml") || has("occ") || has("env")) {
 			score -= 15;
 		}
 	} else if (semantic == 5) {
+		if (typeHash == kTextureTypeNormal1) {
+			score += 30;
+		} else if (typeHash == kTextureTypeNormalA1) {
+			score -= 25; // camo normal
+		}
 		if (ends("_n") || ends("_nml") || ends("_normal")) {
 			score += 10;
 		} else if (has("nml") || has("normal")) {
@@ -61,6 +77,11 @@ int ScoreTexture(const std::string& image, std::uint8_t semantic) {
 			score -= 15;
 		}
 	} else if (semantic == 8) {
+		if (typeHash == kTextureTypeSpecular1) {
+			score += 30;
+		} else if (typeHash == kTextureTypeSpecularCamo) {
+			score -= 25; // camo specular
+		}
 		if (ends("_s") || ends("_spc") || ends("_spec")) {
 			score += 10;
 		} else if (has("spc") || has("spec")) {
@@ -94,6 +115,14 @@ int LoadImageCached(ModelAsset& model, std::map<std::string, int>& cache,
 	cache[key] = index;
 	return index;
 }
+
+// Guards the composite-part recursion (a corrupt .xmb could name itself as its part).
+struct CompositeDepthGuard {
+	int& depth;
+	explicit CompositeDepthGuard(int& value) : depth(value) { ++depth; }
+	~CompositeDepthGuard() { --depth; }
+};
+thread_local int g_compositeDepth = 0;
 
 } // namespace
 
@@ -147,8 +176,68 @@ bool LoadModelAssetFromFile(const std::filesystem::path& modelPath,
 
 	const std::string& surfaceName = out.model.lodSurfaces[0];
 	if (surfaceName.empty()) {
-		error = "xmodel has no LOD0 surface set";
-		return false;
+		// Composite model (e.g. an M79 with its sight, or the USP's slide): the .xmb has no
+		// surfaces of its own, only the part models. Load the parts; the first one carries the
+		// geometry and the rest are rendered with it (they share the model's origin).
+		if (out.model.compositeModels.empty()) {
+			error = "xmodel has no LOD0 surface set";
+			return false;
+		}
+		if (g_compositeDepth >= 4) {
+			error = "composite model nested too deep";
+			return false;
+		}
+		const CompositeDepthGuard depthGuard(g_compositeDepth);
+		const std::string stubName = out.name;
+		std::vector<std::string> stubWarnings = out.warnings;
+		// Copy the part names: `out` is replaced by the first part inside the loop.
+		const std::vector<std::string> partNames = out.model.compositeModels;
+		std::vector<ModelAsset> parts;
+		bool havePrimary = false;
+		for (const std::string& part : partNames) {
+			const std::optional<std::filesystem::path> partPath = FindModelFile(roots, part);
+			if (!partPath.has_value()) {
+				stubWarnings.push_back("composite part " + part + ": xmodel not found");
+				continue;
+			}
+			ModelAsset partAsset;
+			std::string partError;
+			if (!LoadModelAssetFromFile(*partPath, roots, partAsset, partError, loadImages)) {
+				stubWarnings.push_back("composite part " + part + ": " + partError);
+				continue;
+			}
+			if (!havePrimary) {
+				out = std::move(partAsset);
+				havePrimary = true;
+			} else {
+				parts.push_back(std::move(partAsset));
+			}
+		}
+		if (!havePrimary) {
+			error = "composite model: no part loaded";
+			return false;
+		}
+		out.name = stubName;
+		out.warnings.insert(out.warnings.begin(), stubWarnings.begin(), stubWarnings.end());
+		out.compositeParts = std::move(parts);
+		// Union bounds so the icon/orbit camera frames every part.
+		for (const ModelAsset& part : out.compositeParts) {
+			const float minX = std::min(out.boundsCenter.x - out.boundsHalf.x,
+			                            part.boundsCenter.x - part.boundsHalf.x);
+			const float maxX = std::max(out.boundsCenter.x + out.boundsHalf.x,
+			                            part.boundsCenter.x + part.boundsHalf.x);
+			const float minY = std::min(out.boundsCenter.y - out.boundsHalf.y,
+			                            part.boundsCenter.y - part.boundsHalf.y);
+			const float maxY = std::max(out.boundsCenter.y + out.boundsHalf.y,
+			                            part.boundsCenter.y + part.boundsHalf.y);
+			const float minZ = std::min(out.boundsCenter.z - out.boundsHalf.z,
+			                            part.boundsCenter.z - part.boundsHalf.z);
+			const float maxZ = std::max(out.boundsCenter.z + out.boundsHalf.z,
+			                            part.boundsCenter.z + part.boundsHalf.z);
+			out.boundsCenter = {(minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f};
+			out.boundsHalf = {(maxX - minX) * 0.5f, (maxY - minY) * 0.5f, (maxZ - minZ) * 0.5f};
+		}
+		return true;
 	}
 	const std::optional<std::filesystem::path> surfacePath = FindXSurfaceFile(roots, surfaceName);
 	if (!surfacePath.has_value()) {
@@ -276,11 +365,12 @@ bool LoadModelAssetFromFile(const std::filesystem::path& modelPath,
 			std::vector<Candidate> candidates;
 			for (std::size_t i = 0; i < slot.textures.size(); ++i) {
 				if (slot.textures[i].semantic == role && slot.textures[i].fileFound) {
-					candidates.push_back({i, ScoreTexture(slot.textures[i].imageName, role)});
+					candidates.push_back({i, ScoreTexture(slot.textures[i].imageName, role,
+				                                     slot.textures[i].typeHash)});
 				}
 			}
-			std::sort(candidates.begin(), candidates.end(),
-			          [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+			std::stable_sort(candidates.begin(), candidates.end(),
+			                 [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
 
 			int chosen = -1;
 			for (const Candidate& candidate : candidates) {
@@ -305,6 +395,23 @@ bool LoadModelAssetFromFile(const std::filesystem::path& modelPath,
 				slot.normalImage = chosen;
 			} else {
 				slot.specularImage = chosen;
+				if (chosen >= 0) {
+					const std::uint32_t format =
+					    static_cast<std::uint32_t>(out.images[static_cast<std::size_t>(chosen)].format);
+					// A two-channel (BC5) "specular" image is a normal map.
+					const bool normalMap = format == 82u || format == 83u || format == 84u;
+					// `os0` materials (H2's opacity/specular packing, e.g. the M79's wood) point
+					// their specular slot at the part's normal map: sampled as a specular mask it
+					// tints the stock blue/purple. The channel layout is not decoded here.
+					const bool packed = slot.material.techniqueSet.find("os0") != std::string::npos;
+					if (normalMap || packed) {
+						out.warnings.push_back(
+						    "specular " + out.images[static_cast<std::size_t>(chosen)].name +
+						    (normalMap ? " is a BC5 normal map" : " is an os0 packed map") +
+						    ", ignored");
+						slot.specularImage = -1;
+					}
+				}
 			}
 		}
 	}

@@ -324,6 +324,30 @@ TGA, not PNG: x64-zt's `gfx_image::parse_custom` loads `.png` through `LoadFromW
 needs COM (`CoInitialize` appears nowhere in `F:\x64-zt\src`), so the PNG load fails and the build
 stores zonetool's 1x1 red placeholder. `LoadFromTGAFile`/`LoadFromDDSFile` do not use WIC.
 
+### Icon mode: material and model traps (7 Dec 2026, the 18 unfinished HMW guns)
+
+- **Camo-ready materials** (`m_l_sm_lmpb_dc1dn1ds1dg1dna1_...`): the texture slots decide, not the
+  names. `c` (`kTextureTypeColorC`) is the base colour the game shows with no camo, dc1
+  (`kTextureTypeColor1`) is the camo design and is `camo_transparent_col` - a red placeholder - in
+  these dumps, `m` is the mask. Picking by name scored `..._details_c` -15 ("detail") and fell
+  through to the red placeholder: the AA-12 barrel and F2000 magazine. Score by typeHash; the same
+  for normal (`...Normal1` vs `...NormalA1`) and specular (`...Specular1` vs `...SpecularCamo`).
+- **Placeholder/decal materials** inside a weapon model (`mtl_wpn_h1_sticker_placeholder`, decal
+  blends) draw opaque and leave red patches (ak74u): hide their surfaces in icon mode.
+- An `os0` techset (M79 wood) points its specular slot at the part's *normal* map (BC5 / blue):
+  sampled as a specular mask it turns a wooden stock purple. Drop the specular for `os0` and for
+  BC5 images.
+- H1 **`2d` materials** (`mc/mtl_weapon_m4_foregrip`, the CM901's foregrip) carry the 1x1 `default`
+  image and are tinted by the engine; render them with a neutral grey, not the colour map.
+- **Composite models**: a weapon's world model can have *no surfaces of its own* - only a part list
+  (`numCompositeModels`, e.g. `wpn_h1_m40a3_npc` + `attach_h1_m40a3_scope_npc`, or `_base` for the
+  launchers). Load the parts and attach each at the host bone with the part's root bone name
+  (`tag_scope`); the part is authored at its own origin. This is why 9 guns "did not render".
+- **Rest pose**: a world model is rigid, but the weapon's idle *viewmodel* anim moves its bones
+  5-25 units (P226 out of frame, M320 tilted, T6 1911 mis-posed, USP magazine out of the grip).
+  Render `-icon -world` with no anim.
+- `-info` now loads the textures and prints the picked color/normal/specular/camo-mask per material.
+
 ## How to document (rule for every agent)
 
 After every milestone or whenever something cost more than ~15 minutes to figure out, add it:

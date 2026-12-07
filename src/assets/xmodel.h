@@ -41,6 +41,9 @@ struct XModelData {
 	std::vector<BoneData> bones;
 	std::vector<std::string> materialNames;
 	std::array<std::string, 6> lodSurfaces;
+	// Composite model parts (the .xmb of a "weapon + attachment" model carries no surfaces,
+	// only the list of part models). Loaded by ModelAsset when lodSurfaces is empty.
+	std::vector<std::string> compositeModels;
 	std::vector<std::uint8_t> partClassification;
 };
 

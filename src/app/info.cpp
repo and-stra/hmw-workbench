@@ -133,6 +133,15 @@ bool PrintModelInfo(const std::string& name, const std::vector<std::filesystem::
 			std::printf("    %-10s %-44s %s\n", assets::TextureSemanticName(texture.semantic),
 			            texture.imageName.c_str(), texture.fileFound ? "image file found" : "IMAGE MISSING");
 		}
+		const auto chosenName = [&model](int index) -> const char* {
+			if (index < 0 || static_cast<std::size_t>(index) >= model.images.size()) {
+				return "(none)";
+			}
+			return model.images[static_cast<std::size_t>(index)].name.c_str();
+		};
+		std::printf("    picked: color %s | normal %s | specular %s | camo mask %s\n",
+		            chosenName(slot.colorImage), chosenName(slot.normalImage),
+		            chosenName(slot.specularImage), chosenName(slot.camoMaskImage));
 	}
 
 	if (!model.warnings.empty()) {

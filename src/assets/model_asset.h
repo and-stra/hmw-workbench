@@ -40,6 +40,9 @@ struct ModelAsset {
 	std::vector<MaterialSlot> materials;
 	std::vector<ImageData> images;
 	std::vector<std::string> warnings;
+	// Parts of a composite model (the .xmb has no surfaces of its own): the first part is
+	// this asset's geometry, the rest are rendered with it (world models: same origin).
+	std::vector<ModelAsset> compositeParts;
 	DirectX::XMFLOAT3 boundsCenter{0.0f, 0.0f, 0.0f};
 	DirectX::XMFLOAT3 boundsHalf{1.0f, 1.0f, 1.0f};
 };
