@@ -94,6 +94,7 @@ struct Options {
 	// QUEUE-19 icons: "transparent" keeps alpha 0 in the PNG, "#rrggbb" is a flat background.
 	std::string background;
 	float lightBoost = 1.0f;
+	float iconMargin = -1.0f; // -icon-margin: single-shot icon framing (the icon set uses 1.5)
 	bool ads = false;
 	bool poseDump = false;
 	std::filesystem::path poseDumpPath;
@@ -625,6 +626,9 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 	shot.sheet = options.sheet;
 	shot.grid = options.hasGrid ? options.gridEnabled : true;
 	shot.lightBoost = options.lightBoost;
+	if (options.iconMargin >= 0.0f) {
+		shot.iconMargin = options.iconMargin;
+	}
 	// QUEUE-19 icon mode: -icon renders the studio icon (TGA/PNG). With -out <dir> it writes the
 	// three MWR sizes named <weapon>_icon_cac/_icon_header/_icon_hud.tga + .png.
 	if (options.icon && !options.iconOutDir.empty()) {
@@ -1271,6 +1275,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			} else {
 				options.background = std::filesystem::path(value).string();
 			}
+		} else if (arg == L"-icon-margin") {
+			valid = ParseFloatArg(nextValue(), options.iconMargin) && options.iconMargin >= 0.0f;
 		} else if (arg == L"-light") {
 			valid = ParseFloatArg(nextValue(), options.lightBoost) && options.lightBoost > 0.0f;
 		} else if (arg == L"-width") {
