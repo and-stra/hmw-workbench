@@ -26,6 +26,7 @@ struct FitterState {
 	bool world = false;           // edit the world model instead of the view model
 	bool firstPerson = false;
 	bool ads = false;
+	bool reticles = false;        // reticle overlays draw opaque in the workbench
 
 	std::string selectedAttachment;
 	std::string status;

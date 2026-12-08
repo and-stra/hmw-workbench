@@ -178,6 +178,7 @@ void Application::FitOpenGun(const std::string& ref) {
 	gun.weaponClass = weapon->weaponClass;
 	gun.viewModel = weapon->viewModel;
 	gun.worldModel = weapon->worldModel;
+	assets::MarkDefAttachments(gun, *weapon);
 
 	fitter_.selectedGun = ref;
 	fitter_.gun = std::move(gun);
@@ -211,6 +212,7 @@ void Application::FitReloadScene() {
 	}
 	FitApplyToDocument();
 	workbench_.SetRestPose(fitter_.world);
+	workbench_.SetShowReticles(fitter_.reticles);
 	// Re-mount what was mounted before the reload (attachment names survive the weapon load).
 	for (const std::string& name : fitter_.mounted) {
 		std::string attachError;
@@ -761,6 +763,17 @@ void Application::DrawFitterWindow() {
 	if (ImGui::Button("Frame")) {
 		workbench_.FrameCamera();
 	}
+	ImGui::SameLine();
+	bool hidePlaceholders = workbench_.HidePlaceholderSurfaces();
+	if (ImGui::Checkbox("Hide placeholders", &hidePlaceholders)) {
+		workbench_.SetHidePlaceholderSurfaces(hidePlaceholders);
+	}
+	ImGui::SameLine();
+	bool reticles = fitter_.reticles;
+	if (ImGui::Checkbox("Reticles", &reticles)) {
+		fitter_.reticles = reticles;
+		workbench_.SetShowReticles(reticles);
+	}
 
 	// ---- attachment list ----
 	ImGui::SeparatorText("Attachments (weapon def attachments[] + CAC kits)");
@@ -786,6 +799,9 @@ void Application::DrawFitterWindow() {
 				label += "  " + attachment.tag;
 			} else {
 				label += "  (no model)";
+			}
+			if (!attachment.inDef) {
+				label += "  (CAC kit only)";
 			}
 			if (attachment.view.tagState == "missing" && attachment.world.tagState == "missing" &&
 			    !attachment.tag.empty()) {

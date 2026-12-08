@@ -35,6 +35,10 @@ Evidence:
 - **Two models, two fits:** first person renders the weapon's `gunModel` and mounts the
   attachment's view model on *that* model's tag; third person renders `worldModel` and mounts the
   attachment's world model on the world model's tag. Both models need the value.
+- **Composite def models:** some def models are stubs whose `.xmb` holds only part names (e.g.
+  `attach_rpd_vm` -> `wpn_h2_rpd_vm`). The workbench poses the first part and the fitter reads/
+  writes its tags, so `viewModel`/`worldModel` in the json and the tag blocks name the part file
+  (`ResolveFitModelName`), which is the file a zone build edits.
 - **Which attachments a gun has** is per gun, from the weapon def `attachments[]`
   (`weapons/<def>.json`), e.g. `h2_m4_mp` = gl, glpre, reflex, silencerar, acog, fmj, holo,
   thermal, xmag, foregrip, heartbeat; `h1_xmlar_mp` = acogmwr, holosightmwr, reflexmwr,
@@ -194,14 +198,31 @@ only writes what differs, and both optics end up on the same tag, so moving the 
 If the two needed different heights the exporter would print a `conflict` line plus a `variant`
 line for the second one (per-gun attachment variant, section 1).
 
-### Findings from the prefill (8 Dec 2026)
+### Findings and the audit (8 Dec 2026)
 
+`-fit-audit` checks every openable CAC gun: it loads the view and world model, every material
+json, every texture (pixel data present) and every mount tag of the gun's own def attachments.
+The run is in `reports\FIT\audit.txt`; 84 guns are openable now.
+
+- **Geometry and materials:** 84/84 guns load; **0 guns with a missing material json**, **1 gun
+  with missing texture pixels** (`h2_mp5`, 15 of 46 — HMW MW2 textures, not part of this dump).
+- **Attachments without a tag (fit work, not a render gap):** 56 guns have at least one def
+  attachment whose mount tag the model does not have - 11 pairs in view models, 60 in world
+  models. Examples: `h2_aac` has no `tag_acog`, `h1_mp44` no `tag_thermal_scope`/
+  `tag_heartbeat`, the MW2 world models mostly have no silencer tag (`silencerar(world)` on every
+  HMW assault rifle). These are the cases "Add tag" and the json exist for.
 - The MW2 pistol world models (`wpn_h2_*_npc`: desert eagle, colt45, usp, p226, m9) have **no
-  `tag_reflex`**, so in third person the red dot has nowhere to mount; the Fitter lists the tag
-  as missing and "Add tag" writes it (copied from the nearest tag of the same family).
+  `tag_reflex`**, so in third person the red dot has nowhere to mount.
 - `h1_aprpst` (MWR Prokolot) is the other way round: its **view** model has no `tag_reflex`
-  (its world model does), and `h1_augpst` behaves the same.
-- 4 CAC guns cannot be opened at all because their view model is in no dump:
-  `h1_mp44`, `h1_m60e4`, `h1_saw`, `h1_remington700` (`wpn_h1_asl_mp44_vm_camo`,
-  `wpn_h1_lmg_m60_vm_camo`, `wpn_h1_lmg_m249_vm_camo`, `wpn_h1_sni_r700_vm_camo`).
-  `-fit-list` prints them with that reason; a dump of those models would open them.
+  (its world model does); `h1_augpst` behaves the same.
+- **Dumped for the Fitter (8 Dec 2026):** the 4 CAC guns that had no model
+  (`h1_mp44`, `h1_m60e4`, `h1_saw`, `h1_remington700`) now open. Their view and world models come
+  from the retail per-weapon transient zones (`mp_vm/mp_wm_{mp44,m60e4,saw,remington700}_base_tr`,
+  dumped with `x64zt dumpzone`), their materials from `techsets_common_mp` and their textures
+  from `common_mp` (`dumpasset material|image ... -dump_streamed_image`). The dump lives in
+  `F:\hmw-workspace\work\dump\mwr_stock_models` (an existing workbench asset root, not a repo).
+  The same pass added the MWR hands' forearm textures (`arab_opfor_viewarms_*`), which had no
+  pixel data and made the left forearm red in every first-person view.
+- **Preview limits of the workbench (not the game):** placeholder/sticker surfaces are hidden by
+  default (`Hide placeholders`), and reticles draw opaque (the renderer has no additive pass), so
+  the Fitter and `-noreticles` leave them out.

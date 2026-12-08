@@ -139,6 +139,7 @@ struct Options {
 	bool fitUiTest = false;
 	bool fitterWindow = false;
 	bool restPose = false;
+	bool noReticles = false;
 };
 
 void OpenConsoleStreams() {
@@ -213,7 +214,10 @@ void PrintUsage() {
 	    "      Move a fitted tag by mm (creates the json from the in-game values when missing).\n"
 	    "  hmw-workbench.exe -fit-disable|-fit-enable <weapon> <attachment>\n"
 	    "  hmw-workbench.exe -fit-prefill [weapon|all]\n"
-	    "      Create the missing fit jsons (fit\\<weapon>.json) + INDEX.md.\n"
+	    "      Create/refresh the fit jsons (fit\\<weapon>.json) + INDEX.md.\n"
+	    "  hmw-workbench.exe -fit-audit [file]\n"
+	    "      Every CAC gun: model load, missing material jsons, missing texture pixels and\n"
+	    "      missing mount tags of the gun's own attachments.\n"
 	    "  hmw-workbench.exe -fit-apply <weapon> -screenshot <file.png>\n"
 	    "      Apply the saved tags and mount the adjusted attachments for a preview render.\n"
 	    "  hmw-workbench.exe -fit-crossbow -weapon iw5_exocrossbow_mp\n"
@@ -570,6 +574,9 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 		}
 		if (options.restPose) {
 			workbench.SetRestPose(true);
+		}
+		if (options.noReticles) {
+			workbench.SetShowReticles(false);
 		}
 		hasAsset = true;
 	} else if (!options.modelName.empty()) {
@@ -1267,7 +1274,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			}
 		} else if (arg == L"-fit-list" || arg == L"-fit-export" || arg == L"-fit-show" ||
 		           arg == L"-fit-move" || arg == L"-fit-disable" || arg == L"-fit-enable" ||
-		           arg == L"-fit-selftest" || arg == L"-fit-prefill") {
+		           arg == L"-fit-selftest" || arg == L"-fit-prefill" || arg == L"-fit-audit") {
 			options.fitCommand = std::filesystem::path(arg).string().substr(5);
 			options.fitArgs.clear();
 			// -fit-move takes 6 values (the deltas may be negative); the others stop at the
@@ -1301,6 +1308,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			options.fitterWindow = true;
 		} else if (arg == L"-restpose") {
 			options.restPose = true;
+		} else if (arg == L"-noreticles") {
+			options.noReticles = true;
 		} else if (arg == L"-caption") {
 			const wchar_t* value = nextValue();
 			if (value == nullptr) {

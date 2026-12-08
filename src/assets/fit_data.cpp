@@ -412,30 +412,62 @@ bool SaveFitGun(const std::filesystem::path& path, const FitGun& gun, std::strin
 bool ReadModelTag(const std::vector<std::filesystem::path>& roots, const std::string& model,
                   const std::string& tag, FitTransform& out, std::string& parent,
                   std::string& error) {
-	const std::optional<std::filesystem::path> path = FindModelFile(roots, model);
-	if (!path.has_value()) {
-		error = "model not found: " + model;
-		return false;
-	}
-	XModelData data;
-	try {
-		data = LoadXModel(*path);
-	} catch (const std::exception& e) {
-		error = model + ": " + e.what();
-		return false;
-	}
-	for (const BoneData& bone : data.bones) {
-		if (bone.name != tag) {
-			continue;
+	std::string current = model;
+	for (int depth = 0; depth < 4; ++depth) {
+		const std::optional<std::filesystem::path> path = FindModelFile(roots, current);
+		if (!path.has_value()) {
+			error = "model not found: " + current;
+			return false;
 		}
-		out.pos = bone.localPos;
-		out.rot = bone.localQuat;
-		parent = bone.parent >= 0 ? data.bones[static_cast<std::size_t>(bone.parent)].name
-		                          : std::string();
-		return true;
+		XModelData data;
+		try {
+			data = LoadXModel(*path);
+		} catch (const std::exception& e) {
+			error = current + ": " + e.what();
+			return false;
+		}
+		for (const BoneData& bone : data.bones) {
+			if (bone.name != tag) {
+				continue;
+			}
+			out.pos = bone.localPos;
+			out.rot = bone.localQuat;
+			parent = bone.parent >= 0 ? data.bones[static_cast<std::size_t>(bone.parent)].name
+			                          : std::string();
+			return true;
+		}
+		// A composite .xmb carries no bones of its own; the first part is the model the
+		// workbench poses and the zone build edits.
+		if (data.compositeModels.empty()) {
+			error = current + " has no " + tag;
+			return false;
+		}
+		current = data.compositeModels.front();
 	}
-	error = model + " has no " + tag;
+	error = model + ": composite models nested too deep";
 	return false;
+}
+
+std::string ResolveFitModelName(const std::vector<std::filesystem::path>& roots,
+                                const std::string& model) {
+	std::string current = model;
+	for (int depth = 0; depth < 4; ++depth) {
+		const std::optional<std::filesystem::path> path = FindModelFile(roots, current);
+		if (!path.has_value()) {
+			return current;
+		}
+		XModelData data;
+		try {
+			data = LoadXModel(*path);
+		} catch (const std::exception&) {
+			return current;
+		}
+		if (data.compositeModels.empty()) {
+			return current;
+		}
+		current = data.compositeModels.front();
+	}
+	return current;
 }
 
 bool LoadCacTable(const std::vector<std::filesystem::path>& roots,
@@ -649,8 +681,8 @@ bool PrefillFitGun(const std::vector<std::filesystem::path>& roots, const CacTab
 	out.weapon = weapon.ref;
 	out.weaponDef = weapon.def;
 	out.weaponClass = weapon.weaponClass;
-	out.viewModel = weapon.viewModel;
-	out.worldModel = weapon.worldModel;
+	out.viewModel = ResolveFitModelName(roots, weapon.viewModel);
+	out.worldModel = ResolveFitModelName(roots, weapon.worldModel);
 	out.saved = FitTimestamp();
 
 	std::vector<std::string> names = weapon.defAttachments;
@@ -663,6 +695,8 @@ bool PrefillFitGun(const std::vector<std::filesystem::path>& roots, const CacTab
 	for (const std::string& name : names) {
 		FitAttachment attachment;
 		attachment.name = ToLower(name);
+		attachment.inDef = std::find(weapon.defAttachments.begin(), weapon.defAttachments.end(),
+		                             name) != weapon.defAttachments.end();
 		const auto tag = table.attachmentTag.find(attachment.name);
 		if (tag != table.attachmentTag.end()) {
 			attachment.mountTag = tag->second;
@@ -695,8 +729,8 @@ bool PrefillFitGun(const std::vector<std::filesystem::path>& roots, const CacTab
 				}
 			}
 		};
-		fillBlock(attachment.view, weapon.viewModel);
-		fillBlock(attachment.world, weapon.worldModel);
+		fillBlock(attachment.view, out.viewModel);
+		fillBlock(attachment.world, out.worldModel);
 		out.attachments.push_back(std::move(attachment));
 	}
 	if (!firstError.empty() && out.attachments.empty()) {
@@ -704,6 +738,13 @@ bool PrefillFitGun(const std::vector<std::filesystem::path>& roots, const CacTab
 		return false;
 	}
 	return true;
+}
+
+void MarkDefAttachments(FitGun& gun, const CacWeapon& weapon) {
+	for (FitAttachment& attachment : gun.attachments) {
+		attachment.inDef = std::find(weapon.defAttachments.begin(), weapon.defAttachments.end(),
+		                             attachment.name) != weapon.defAttachments.end();
+	}
 }
 
 std::string ExportFitGun(const FitGun& gun) {

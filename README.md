@@ -135,10 +135,12 @@ relative to the current working directory unless they are absolute.
 | `-fit-show <ref>` | the gun's fit json as text plus the export |
 | `-fit-move <ref> <attachment> <view\|world> <dx> <dy> <dz>` | move a fitted tag by mm (creates the json when missing) |
 | `-fit-disable <ref> <attachment>` / `-fit-enable ...` | set the attachment's state |
-| `-fit-prefill [ref\|all]` | create the missing fit jsons from the in-game values + `INDEX.md` |
+| `-fit-prefill [ref\|all]` | create/refresh the fit jsons from the in-game values + `INDEX.md` |
+| `-fit-audit [file]` | every gun: model load, missing material jsons, missing texture pixels, missing mount tags |
 | `-fit-apply <ref>` | apply the saved tags to the loaded weapon and mount the adjusted attachments (with `-screenshot`) |
 | `-fit-ui-test` | scripted Fitter run (open, move, save, reopen, disable) |
 | `-restpose` | world/standalone pose without the weapon's idle anim (world screenshots) |
+| `-noreticles` | skip reticle overlays (they draw opaque; the Fitter does the same by default) |
 | `-validate` | parse every xmodel + surface set + material in all roots (exit 1 when known assets are missing) |
 | `-roundtrip [report.txt]` | read/write every `.xmb` to `build\roundtrip` and byte-compare |
 | `-fit-crossbow -weapon <name>` | add/fit `tag_reflex`, `tag_acog`, `tag_silencer` and save the crossbow (M5) |

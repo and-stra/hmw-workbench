@@ -2252,7 +2252,27 @@ bool Workbench::RenderScene(int width, int height) {
 			renderer_.RenderModel(*gpuHands_, camera_, wireframe_, &handsSurfaceVisible_, settings_.exposure,
 			                      nullptr, &handsPalette_);
 		}
-		renderer_.RenderModel(*gpuGun_, camera_, wireframe_, &gunSurfaceVisible_, settings_.exposure, nullptr,
+		const std::vector<bool>* gunVisible = &gunSurfaceVisible_;
+		if (hidePlaceholder_) {
+			placeholderVisible_ = gunSurfaceVisible_;
+			for (std::size_t i = 0; i < placeholderVisible_.size() &&
+			                        i < viewmodel_.gun.surfaceSet.surfaces.size(); ++i) {
+				const int materialIndex = viewmodel_.gun.surfaceSet.surfaces[i].materialIndex;
+				if (materialIndex < 0 ||
+				    static_cast<std::size_t>(materialIndex) >= viewmodel_.gun.materials.size()) {
+					continue;
+				}
+				const std::string lower =
+				    ToLower(viewmodel_.gun.materials[static_cast<std::size_t>(materialIndex)].material.name);
+				if (lower.find("placeholder") != std::string::npos ||
+				    lower.find("sticker") != std::string::npos ||
+				    lower.find("decal") != std::string::npos) {
+					placeholderVisible_[i] = false;
+				}
+			}
+			gunVisible = &placeholderVisible_;
+		}
+		renderer_.RenderModel(*gpuGun_, camera_, wireframe_, gunVisible, settings_.exposure, nullptr,
 		                      &gunPalette_);
 		for (std::size_t i = 0; i < gpuGunParts_.size(); ++i) {
 			if (gpuGunParts_[i]) {
@@ -2276,6 +2296,9 @@ bool Workbench::RenderScene(int width, int height) {
 				                      &mount.world, nullptr, tintPtr, !mount.tagFound);
 			}
 			for (std::size_t i = 0; i < mount.reticleGpus.size() && i < mount.reticleWorlds.size(); ++i) {
+				if (!showReticles_) {
+					break;
+				}
 				if (mount.reticleGpus[i]) {
 					renderer_.RenderModel(*mount.reticleGpus[i], camera_, wireframe_, nullptr,
 					                      settings_.exposure, &mount.reticleWorlds[i], nullptr, tintPtr,

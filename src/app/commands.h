@@ -273,6 +273,14 @@ public:
 	// bind pose (icon mode and the Fitter's world view use this).
 	void SetRestPose(bool rest);
 	bool RestPose() const { return restPose_; }
+	// Placeholder/decal materials (`*_sticker_placeholder`, decal blends) are invisible in game;
+	// drawn opaque they leave a red patch (icon mode always hides them).
+	void SetHidePlaceholderSurfaces(bool hide) { hidePlaceholder_ = hide; }
+	bool HidePlaceholderSurfaces() const { return hidePlaceholder_; }
+	// Reticle overlays are additive in game; the renderer draws them opaque, which fills the optic
+	// window with the reticle texture. The Fitter and the fit screenshots turn them off.
+	void SetShowReticles(bool show) { showReticles_ = show; }
+	bool ShowReticles() const { return showReticles_; }
 	float CgFov() const;
 	float ViewmodelFov() const;
 	void SetOrbitView(float yawDegrees, float pitchDegrees, float distance, float fovDegrees);
@@ -385,6 +393,9 @@ private:
 	// Icon mode: build the pose without the weapon's idle anim (world models are rigid) and
 	// hide placeholder/decal surfaces.
 	bool restPose_ = false;
+	bool hidePlaceholder_ = true;
+	bool showReticles_ = true;
+	std::vector<bool> placeholderVisible_;
 	std::vector<bool> iconSurfaceVisible_;
 
 	// character (body + optional head + world weapon on a hand tag)

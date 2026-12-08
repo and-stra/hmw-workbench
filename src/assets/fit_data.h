@@ -36,6 +36,7 @@ struct FitTagBlock {
 
 struct FitAttachment {
 	std::string name;      // attachment asset name (weapons/<def>.json attachments[])
+	bool inDef = false;    // true when the gun's def lists it (the assets the game builds)
 	FitState state = FitState::Ok;
 	std::string note;
 	std::string mountTag;  // root bone of the attachment model (the tag H1 mounts it on)
@@ -102,10 +103,21 @@ bool LoadCacTable(const std::vector<std::filesystem::path>& roots,
 bool PrefillFitGun(const std::vector<std::filesystem::path>& roots, const CacTable& table,
                    const CacWeapon& weapon, FitGun& out, std::string& error);
 
-// Reads one tag of one model (xmb only, no surfaces). Returns false when the model or the tag
+// Sets FitAttachment::inDef from the gun's def attachments (a loaded json keeps the flag of the
+// run that wrote it, so re-derive it after every load).
+void MarkDefAttachments(FitGun& gun, const CacWeapon& weapon);
+
+// Reads one tag of one model (xmb only, no surfaces). Composite models (the .xmb holds only part
+// names, e.g. `attach_rpd_vm` -> `wpn_h2_rpd_vm`) are followed to the part that carries the
+// bones/tags; that part is the file a zone build edits. Returns false when the model or the tag
 // is not found; `error` says which.
 bool ReadModelTag(const std::vector<std::filesystem::path>& roots, const std::string& model,
                   const std::string& tag, FitTransform& out, std::string& parent, std::string& error);
+
+// The xmodel that carries the bones/tags for a def model: composite stubs are resolved to their
+// first part (what the workbench edits and a zone build writes).
+std::string ResolveFitModelName(const std::vector<std::filesystem::path>& roots,
+                                const std::string& model);
 
 // ---- zone-build export ----
 // Text a zone build needs from one gun: tags to add/move per model, attachment variants for a

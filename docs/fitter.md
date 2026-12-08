@@ -17,7 +17,8 @@ game files: a later zone build applies the json.
    another gun's json, `Undo` steps back.
 5. Autosave writes 1 s after the last change (`Save now` forces) and refreshes
    `fit\INDEX.md`; `Export (zone build)` copies what a zone build has to write (same as
-   `-fit-export <ref>`).
+   `-fit-export <ref>`). `Hide placeholders` and `Reticles` keep the preview readable (the
+   workbench draws both opaque).
 
 ![Fitter](../review/FIT/fitter-ui.png)
 

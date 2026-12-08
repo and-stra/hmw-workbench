@@ -10,6 +10,7 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <set>
 #include <string>
 
 namespace wb {
@@ -52,10 +53,16 @@ bool EnsureGun(const Settings& settings, const std::filesystem::path& exeDir,
                std::string& error, bool save) {
 	const std::filesystem::path fitDir = ResolvePath(exeDir, settings.fitDir);
 	path = assets::FitGunPath(fitDir, ref);
-	if (std::filesystem::exists(path)) {
-		return assets::LoadFitGun(path, gun, error);
-	}
 	const assets::CacWeapon* weapon = FindWeapon(table, ref);
+	if (std::filesystem::exists(path)) {
+		if (!assets::LoadFitGun(path, gun, error)) {
+			return false;
+		}
+		if (weapon != nullptr) {
+			assets::MarkDefAttachments(gun, *weapon);
+		}
+		return true;
+	}
 	if (weapon == nullptr) {
 		error = "unknown gun " + ref;
 		return false;
@@ -221,6 +228,129 @@ int RunFitDataCommand(const Settings& settings, const std::filesystem::path& exe
 		return 0;
 	}
 
+	if (command == "audit") {
+		// Every openable CAC gun: can the workbench render its view and world model, and does
+		// every attachment find its tag? Counts material jsons and loadable textures.
+		struct ModelAudit {
+			int materials = 0;
+			int missingJson = 0;
+			int textures = 0;
+			int missingPixels = 0;
+		};
+		std::map<std::string, bool> imageCache;
+		const auto imageOk = [&roots, &imageCache](const std::string& name) {
+			const std::optional<std::filesystem::path> path = assets::FindImageFile(roots, name);
+			if (!path.has_value()) {
+				return false;
+			}
+			const std::string key = path->string();
+			const auto cached = imageCache.find(key);
+			if (cached != imageCache.end()) {
+				return cached->second;
+			}
+			bool ok = false;
+			try {
+				ok = assets::LoadImageFile(*path).available;
+			} catch (const std::exception&) {
+				ok = false;
+			}
+			imageCache[key] = ok;
+			return ok;
+		};
+		const auto auditAsset = [&imageOk](const assets::ModelAsset& asset, ModelAudit& out) {
+			const auto walk = [&](const auto& self, const assets::ModelAsset& part) -> void {
+				for (const assets::MaterialSlot& slot : part.materials) {
+					++out.materials;
+					if (!slot.jsonFound) {
+						++out.missingJson;
+					}
+					for (const assets::MaterialTextureInfo& texture : slot.textures) {
+						if (texture.imageName.empty()) {
+							continue;
+						}
+						++out.textures;
+						if (!imageOk(texture.imageName)) {
+							++out.missingPixels;
+						}
+					}
+				}
+				for (const assets::ModelAsset& child : part.compositeParts) {
+					self(self, child);
+				}
+			};
+			walk(walk, asset);
+		};
+		const auto auditModel = [&roots, &auditAsset](const std::string& modelName, ModelAudit& out) {
+			if (modelName.empty()) {
+				return true;
+			}
+			assets::ModelAsset asset;
+			std::string error;
+			if (!assets::LoadModelAsset(modelName, roots, asset, error, false)) {
+				return false;
+			}
+			auditAsset(asset, out);
+			return true;
+		};
+
+		const std::filesystem::path outPath = args.empty() ? std::filesystem::path() : args.front();
+		std::FILE* out = stdout;
+		std::FILE* file = nullptr;
+		if (!outPath.empty() && _wfopen_s(&file, outPath.c_str(), L"w") == 0 && file != nullptr) {
+			out = file;
+		}
+		int guns = 0;
+		int clean = 0;
+		int failed = 0;
+		for (const assets::CacWeapon& weapon : table.weapons) {
+			if (!weapon.isGun || !weapon.reason.empty() || !weapon.defFound) {
+				continue;
+			}
+			++guns;
+			ModelAudit view;
+			ModelAudit world;
+			const bool viewOk = auditModel(weapon.viewModel, view);
+			const bool worldOk = weapon.worldModel.empty() || auditModel(weapon.worldModel, world);
+			assets::FitGun gun;
+			std::filesystem::path path;
+			std::string gunError;
+			std::string missingTags;
+			if (assets::PrefillFitGun(roots, table, weapon, gun, gunError)) {
+				for (const assets::FitAttachment& attachment : gun.attachments) {
+					if (attachment.mountTag.empty() || !attachment.inDef) {
+						continue;
+					}
+					if (attachment.view.tagState == "missing" && !attachment.view.model.empty()) {
+						missingTags += " " + attachment.name + "(view)";
+					}
+					if (attachment.world.tagState == "missing" && !attachment.world.model.empty()) {
+						missingTags += " " + attachment.name + "(world)";
+					}
+				}
+			}
+			const bool ok = viewOk && worldOk && view.missingJson == 0 && world.missingJson == 0 &&
+			                view.missingPixels == 0 && world.missingPixels == 0 && missingTags.empty();
+			if (ok) {
+				++clean;
+			} else {
+				++failed;
+			}
+			std::fprintf(out, "%-16s %-14s view %s %d/%d mats, %d/%d px | world %s %d/%d mats, %d/%d px%s\n",
+			             weapon.ref.c_str(), weapon.weaponClass.c_str(), viewOk ? "ok " : "FAIL",
+			             view.missingJson, view.materials, view.missingPixels, view.textures,
+			             worldOk ? "ok " : "FAIL", world.missingJson, world.materials,
+			             world.missingPixels, world.textures,
+			             missingTags.empty() ? "" : (" | missing tags:" + missingTags).c_str());
+		}
+		std::fprintf(out, "\n%d guns audited, %d clean, %d with gaps\n", guns, clean, failed);
+		if (file != nullptr) {
+			std::fclose(file);
+			std::printf("wrote %s (%d guns, %d clean, %d with gaps)\n", outPath.string().c_str(), guns,
+			            clean, failed);
+		}
+		return 0;
+	}
+
 	if (command == "prefill") {
 		const std::string target = args.empty() ? std::string("all") : args[0];
 		const std::filesystem::path fitDir = ResolvePath(exeDir, settings.fitDir);
@@ -239,9 +369,24 @@ int RunFitDataCommand(const Settings& settings, const std::filesystem::path& exe
 				continue;
 			}
 			const std::filesystem::path path = assets::FitGunPath(fitDir, weapon.ref);
+			bool refresh = true;
 			if (std::filesystem::exists(path)) {
-				++kept;
-				continue;
+				assets::FitGun existing;
+				std::string loadError;
+				if (assets::LoadFitGun(path, existing, loadError)) {
+					// Keep a gun that has user work (adjusted/disabled/note); refresh an untouched
+					// one so it follows a data-model fix (resolved model names, new attachments).
+					for (const assets::FitAttachment& attachment : existing.attachments) {
+						if (attachment.state != assets::FitState::Ok || !attachment.note.empty()) {
+							refresh = false;
+							break;
+						}
+					}
+				}
+				if (!refresh) {
+					++kept;
+					continue;
+				}
 			}
 			assets::FitGun gun;
 			if (!assets::PrefillFitGun(roots, table, weapon, gun, error)) {
