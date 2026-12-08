@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include "app/commands.h"
+#include "app/fitter.h"
 #include "app/settings.h"
 #include "assets/asset_index.h"
 #include "render/camera.h"
@@ -27,6 +28,11 @@ public:
 	void LoadWeapon(const std::string& name, const std::string& hands, bool firstPerson);
 	void LoadCharacter(const std::string& faction, const std::string& weapon);
 	void LoadCompareLive(const std::string& name);
+	// FIT-1: scripted Fitter run (open, move, save, reopen, disable) used by -fit-ui-test.
+	int RunFitSelfTest();
+	void ShowFitter() { fitter_.visible = true; }
+	void OpenFitterGun(const std::string& ref) { FitOpenGun(ref); }
+	void SelectFitterAttachment(const std::string& name) { FitSelectAttachment(name); }
 
 private:
 	void DrawMenuBar();
@@ -42,6 +48,23 @@ private:
 	void DrawRigTools();
 	void DrawTagEditor();
 	void DrawHeartbeatReview();
+	void DrawFitterWindow();
+	void FitLoadTables();
+	void FitOpenGun(const std::string& ref);
+	void FitReloadScene();
+	void FitApplyToDocument();
+	void FitRefreshEdit();
+	void FitSelectAttachment(const std::string& name);
+	void FitSetState(assets::FitState state);
+	void FitResetSelected();
+	void FitPushUndo();
+	void FitUndo();
+	void FitSave(bool force);
+	void FitApplyEditValue();
+	void FitAddTag();
+	void FitSyncFromDocument();
+	void FitCopyFrom(const std::string& sourceRef);
+	void FitToggleMount(const std::string& name);
 	void DrawGizmo(const ImVec2& origin, const ImVec2& size, float aspect);
 	void DrawAnimInspector();
 	void BuildLayout(ImGuiID dockspaceId, const ImVec2& size);
@@ -97,6 +120,8 @@ private:
 	// heartbeat review (review\heartbeat-review.csv -> review\heartbeat-picks.csv)
 	std::string hbGun_;
 	std::string hbStatus_;
+	// Fitter mode (FIT-1, docs/fit-format.md)
+	FitterState fitter_;
 	char newTagName_[64] = "tag_";
 	char newTagCopy_[64] = "tag_red_dot";
 	std::string newTagParent_;

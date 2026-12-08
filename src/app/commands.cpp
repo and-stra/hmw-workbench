@@ -1555,7 +1555,10 @@ bool Workbench::LoadWeapon(const std::string& weapon, const std::string& hands, 
 	hasWeapon_ = true;
 	gunSurfaceVisible_.assign(viewmodel_.gun.surfaceSet.surfaces.size(), true);
 	handsSurfaceVisible_.assign(viewmodel_.hands.surfaceSet.surfaces.size(), true);
-	LoadEditableDocumentForWeapon(viewmodel_.weapon.gunModel);
+	LoadEditableDocumentForWeapon(world ? (viewmodel_.weapon.worldModel.empty()
+	                                          ? viewmodel_.weapon.gunModel
+	                                          : viewmodel_.weapon.worldModel)
+	                                     : viewmodel_.weapon.gunModel);
 
 	RefreshAnimLists();
 
@@ -1923,6 +1926,14 @@ void Workbench::SetAds(bool ads) {
 		LoadAdsAnim();
 	}
 	UpdateViewCamera();
+	BuildPose();
+}
+
+void Workbench::SetRestPose(bool rest) {
+	if (restPose_ == rest) {
+		return;
+	}
+	restPose_ = rest;
 	BuildPose();
 }
 

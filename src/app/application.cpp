@@ -93,6 +93,7 @@ void Application::Frame() {
 	DrawViewportPanel();
 	DrawInspectorPanel();
 	DrawTimelinePanel();
+	DrawFitterWindow();
 
 	const Camera& camera = workbench_.GetCamera();
 	settings_.camera.yaw = camera.Yaw();
@@ -115,6 +116,7 @@ void Application::BuildLayout(ImGuiID dockspaceId, const ImVec2& size) {
 
 	ImGui::DockBuilderDockWindow(kAssetsWindow, left);
 	ImGui::DockBuilderDockWindow(kInspectorWindow, right);
+	ImGui::DockBuilderDockWindow("Fitter", right);
 	ImGui::DockBuilderDockWindow(kTimelineWindow, bottom);
 	ImGui::DockBuilderDockWindow(kViewportWindow, center);
 	ImGui::DockBuilderFinish(dockspaceId);
@@ -150,6 +152,9 @@ void Application::DrawMenuBar() {
 	if (ImGui::BeginMenu("View")) {
 		if (ImGui::MenuItem("Reset layout")) {
 			layoutNeeded_ = true;
+		}
+		if (ImGui::MenuItem("Fitter", nullptr, fitter_.visible)) {
+			fitter_.visible = !fitter_.visible;
 		}
 		if (ImGui::MenuItem("Reset camera")) {
 			FrameCamera();

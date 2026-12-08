@@ -23,6 +23,11 @@ struct Settings {
 	// H1 cg_fov is the horizontal FOV for a 4:3 view; cg_fovScale scales the viewmodel.
 	float firstPersonFov = 65.0f;
 	float viewmodelFovScale = 1.0f;
+	// Fitter (FIT-1): per-gun fit json and the CAC tables it is listed from.
+	std::string fitDir = "F:\\hmw-workspace\\fit";
+	std::string cacTables;    // default: GAME\dump\assets\mp
+	std::string stockTables;  // default: F:\refs\dumps\game-newpc\assets\mp
+	std::string localizeFile; // default: F:\refs\binaries\h1_dump\h1_dump\localize.json
 };
 
 // Defaults used when workbench.json does not exist yet.

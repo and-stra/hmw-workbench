@@ -21,6 +21,7 @@
 #include <DirectXTex.h>
 
 #include "app/application.h"
+#include "app/fit_cli.h"
 #include "app/commands.h"
 #include "app/diag.h"
 #include "app/info.h"
@@ -130,6 +131,14 @@ struct Options {
 	std::filesystem::path editTestSource;
 	std::filesystem::path editTestTarget;
 	std::string caption;
+	// Fitter (FIT-1): data commands and -fit-apply.
+	std::string fitCommand;
+	std::vector<std::string> fitArgs;
+	std::string fitApply;
+	std::string fitSelect;
+	bool fitUiTest = false;
+	bool fitterWindow = false;
+	bool restPose = false;
 };
 
 void OpenConsoleStreams() {
@@ -192,6 +201,21 @@ void PrintUsage() {
 	    "  hmw-workbench.exe -fit-report -weapon <name> [-hands <viewhands>] [-world]\n"
 	    "      Text report: every attachment's view model, needed weapon tag, found/missing,\n"
 	    "      and the nearest weapon tags for missing ones. -world uses the world models.\n"
+	    "  hmw-workbench.exe -fitter [-fit-apply <ref>] [-fit-select <attachment>]\n"
+	    "      Open the window with the Fitter mode (per-gun attachment fit, docs/fitter.md).\n"
+	    "  hmw-workbench.exe -fit-list [file]\n"
+	    "      Every CAC gun: def, view/world model, or the reason it cannot be opened.\n"
+	    "  hmw-workbench.exe -fit-export <weapon|all> [file]\n"
+	    "      What a zone build has to write: tags to add/move per model, variants, disabled.\n"
+	    "  hmw-workbench.exe -fit-show <weapon>\n"
+	    "      The gun's fit json as text plus the zone-build export.\n"
+	    "  hmw-workbench.exe -fit-move <weapon> <attachment> <view|world> <dx> <dy> <dz>\n"
+	    "      Move a fitted tag by mm (creates the json from the in-game values when missing).\n"
+	    "  hmw-workbench.exe -fit-disable|-fit-enable <weapon> <attachment>\n"
+	    "  hmw-workbench.exe -fit-prefill [weapon|all]\n"
+	    "      Create the missing fit jsons (fit\\<weapon>.json) + INDEX.md.\n"
+	    "  hmw-workbench.exe -fit-apply <weapon> -screenshot <file.png>\n"
+	    "      Apply the saved tags and mount the adjusted attachments for a preview render.\n"
 	    "  hmw-workbench.exe -fit-crossbow -weapon iw5_exocrossbow_mp\n"
 	    "      Add/fit tag_reflex, tag_acog and tag_silencer on the crossbow and save the xmb\n"
 	    "      (with .bak and .tags.json).\n"
@@ -389,6 +413,9 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 	std::printf("hmw-workbench M3 (headless)\n");
 
 	const std::vector<std::filesystem::path> roots = wb::ResolveAssetRoots(settings, exeDir);
+	if (!options.fitCommand.empty()) {
+		return wb::RunFitDataCommand(settings, exeDir, roots, options.fitCommand, options.fitArgs);
+	}
 	wb::AssetIndex assets;
 	assets.Scan(roots);
 	std::printf("assets: %d weapons, %d models, %d anims (%d total)\n", assets.Count(wb::AssetKind::Weapon),
@@ -473,11 +500,13 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 			std::printf("missing: %s\n", missing.c_str());
 		}
 		hasAsset = true;
-	} else if (!options.weaponName.empty()) {
+	} else if (!options.weaponName.empty() || !options.fitApply.empty()) {
+		const std::string weaponName =
+		    !options.weaponName.empty() ? options.weaponName : options.fitApply + "_mp";
 		std::string error;
-		if (!workbench.LoadWeapon(options.weaponName, options.handsName, options.viewFirstPerson, error,
+		if (!workbench.LoadWeapon(weaponName, options.handsName, options.viewFirstPerson, error,
 		                          options.worldModel)) {
-			std::fprintf(stderr, "cannot load weapon %s: %s\n", options.weaponName.c_str(), error.c_str());
+			std::fprintf(stderr, "cannot load weapon %s: %s\n", weaponName.c_str(), error.c_str());
 			return 1;
 		}
 		const wb::scene::ViewmodelAsset* viewmodel = workbench.Viewmodel();
@@ -528,6 +557,19 @@ int RunHeadless(const std::filesystem::path& exeDir, wb::Settings& settings, con
 		if (options.fitCrossbow) {
 			RunCrossbowFit(workbench);
 			return 0;
+		}
+		if (!options.fitApply.empty()) {
+			std::string summary;
+			std::string fitError;
+			if (!wb::ApplyFitToWorkbench(workbench, settings, exeDir, options.fitApply, summary,
+			                             fitError)) {
+				std::fprintf(stderr, "fit apply: %s\n", fitError.c_str());
+			} else {
+				std::printf("%s\n", summary.c_str());
+			}
+		}
+		if (options.restPose) {
+			workbench.SetRestPose(true);
 		}
 		hasAsset = true;
 	} else if (!options.modelName.empty()) {
@@ -889,6 +931,15 @@ int RunWindowed(const std::filesystem::path& exeDir, wb::Settings& settings, HIN
 			std::fprintf(stderr, "world model: %s\n", error.c_str());
 		}
 	}
+	if (options.fitterWindow) {
+		app.ShowFitter();
+		if (!options.fitApply.empty()) {
+			app.OpenFitterGun(options.fitApply);
+		}
+		if (!options.fitSelect.empty()) {
+			app.SelectFitterAttachment(options.fitSelect);
+		}
+	}
 	if (!options.camoName.empty()) {
 		std::string error;
 		if (!workbench.SetCamo(options.camoName, error)) {
@@ -908,6 +959,11 @@ int RunWindowed(const std::filesystem::path& exeDir, wb::Settings& settings, HIN
 	}
 
 	int windowTestFrames = -1;
+	int fitTestFailures = 0;
+	if (options.fitUiTest) {
+		fitTestFailures = app.RunFitSelfTest();
+		windowTestFrames = 3;
+	}
 	if (options.windowTest) {
 		const std::filesystem::path report =
 		    options.windowTestReport.empty() ? exeDir / "window-test.txt"
@@ -974,6 +1030,11 @@ int RunWindowed(const std::filesystem::path& exeDir, wb::Settings& settings, HIN
 		DestroyWindow(hwnd);
 	}
 
+	if (options.fitUiTest) {
+		std::printf("fit-ui-test: %s (%d failed)\n", fitTestFailures == 0 ? "PASS" : "FAIL",
+		            fitTestFailures);
+		return fitTestFailures == 0 ? 0 : 1;
+	}
 	return 0;
 }
 
@@ -1204,6 +1265,42 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			if (i + 1 < argc && argv[i + 1][0] != L'-') {
 				options.fitReportPath = std::filesystem::path(argv[++i]);
 			}
+		} else if (arg == L"-fit-list" || arg == L"-fit-export" || arg == L"-fit-show" ||
+		           arg == L"-fit-move" || arg == L"-fit-disable" || arg == L"-fit-enable" ||
+		           arg == L"-fit-selftest" || arg == L"-fit-prefill") {
+			options.fitCommand = std::filesystem::path(arg).string().substr(5);
+			options.fitArgs.clear();
+			// -fit-move takes 6 values (the deltas may be negative); the others stop at the
+			// next option.
+			const bool takesNegatives = options.fitCommand == "move";
+			while (i + 1 < argc && (takesNegatives || argv[i + 1][0] != L'-')) {
+				options.fitArgs.push_back(std::filesystem::path(argv[++i]).string());
+				if (takesNegatives && options.fitArgs.size() >= 6) {
+					break;
+				}
+			}
+		} else if (arg == L"-fit-apply") {
+			const wchar_t* value = nextValue();
+			if (value == nullptr) {
+				std::fputs("-fit-apply needs a weapon ref\n", stderr);
+				valid = false;
+			} else {
+				options.fitApply = std::filesystem::path(value).string();
+			}
+		} else if (arg == L"-fit-ui-test") {
+			options.fitUiTest = true;
+		} else if (arg == L"-fit-select") {
+			const wchar_t* value = nextValue();
+			if (value == nullptr) {
+				std::fputs("-fit-select needs an attachment name\n", stderr);
+				valid = false;
+			} else {
+				options.fitSelect = std::filesystem::path(value).string();
+			}
+		} else if (arg == L"-fitter") {
+			options.fitterWindow = true;
+		} else if (arg == L"-restpose") {
+			options.restPose = true;
 		} else if (arg == L"-caption") {
 			const wchar_t* value = nextValue();
 			if (value == nullptr) {
@@ -1330,6 +1427,12 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 		options.viewFirstPerson = true;
 		options.hasView = true;
 	}
+	if (!options.fitApply.empty() && options.mode == Mode::Window && !options.fitterWindow) {
+		options.mode = Mode::Screenshot;
+	}
+	if (options.fitUiTest) {
+		EnsureHeadlessConsole();
+	}
 	if (!options.modelName.empty() && !options.weaponName.empty()) {
 		EnsureHeadlessConsole();
 		std::fputs("-model and -weapon cannot be combined\n", stderr);
@@ -1356,6 +1459,13 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 		settings.exposure = options.exposure;
 	}
 	const std::vector<std::filesystem::path> roots = wb::ResolveAssetRoots(settings, exeDir);
+
+	if (!options.fitCommand.empty()) {
+		EnsureHeadlessConsole();
+		const int code = wb::RunFitDataCommand(settings, exeDir, roots, options.fitCommand, options.fitArgs);
+		CoUninitialize();
+		return code;
+	}
 
 	if (!options.compareBonesAnim.empty()) {
 		EnsureHeadlessConsole();

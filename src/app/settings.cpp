@@ -64,6 +64,9 @@ Settings DefaultSettings() {
 	    "F:\\refs\\dumps\\*",
 	    std::string(kGameDir) + "\\dump\\*",
 	};
+	settings.cacTables = std::string(kGameDir) + "\\dump\\assets\\mp";
+	settings.stockTables = "F:\\refs\\dumps\\game-newpc\\assets\\mp";
+	settings.localizeFile = "F:\\refs\\binaries\\h1_dump\\h1_dump\\localize.json";
 	return settings;
 }
 
@@ -124,6 +127,19 @@ Settings LoadSettings(const std::filesystem::path& exeDir) {
 			settings.viewmodelFovScale = json["viewmodelFovScale"].get<float>();
 		}
 
+		if (json.contains("fitDir") && json["fitDir"].is_string()) {
+			settings.fitDir = json["fitDir"].get<std::string>();
+		}
+		if (json.contains("cacTables") && json["cacTables"].is_string()) {
+			settings.cacTables = json["cacTables"].get<std::string>();
+		}
+		if (json.contains("stockTables") && json["stockTables"].is_string()) {
+			settings.stockTables = json["stockTables"].get<std::string>();
+		}
+		if (json.contains("localizeFile") && json["localizeFile"].is_string()) {
+			settings.localizeFile = json["localizeFile"].get<std::string>();
+		}
+
 		if (json.contains("camera") && json["camera"].is_object()) {
 			const auto& camera = json["camera"];
 			if (camera.contains("yaw") && camera["yaw"].is_number()) {
@@ -163,6 +179,10 @@ void SaveSettings(const std::filesystem::path& exeDir, const Settings& settings)
 	json["exposure"] = settings.exposure;
 	json["firstPersonFov"] = settings.firstPersonFov;
 	json["viewmodelFovScale"] = settings.viewmodelFovScale;
+	json["fitDir"] = settings.fitDir;
+	json["cacTables"] = settings.cacTables;
+	json["stockTables"] = settings.stockTables;
+	json["localizeFile"] = settings.localizeFile;
 	json["camera"] = {
 	    {"yaw", settings.camera.yaw},
 	    {"pitch", settings.camera.pitch},

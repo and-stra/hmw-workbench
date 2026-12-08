@@ -269,6 +269,10 @@ public:
 	void RefreshCamera() { UpdateViewCamera(); }
 	void SetAds(bool ads);
 	bool Aiming() const { return ads_; }
+	// World models are rigid: skip the weapon's (viewmodel) idle anim so the model stays at its
+	// bind pose (icon mode and the Fitter's world view use this).
+	void SetRestPose(bool rest);
+	bool RestPose() const { return restPose_; }
 	float CgFov() const;
 	float ViewmodelFov() const;
 	void SetOrbitView(float yawDegrees, float pitchDegrees, float distance, float fovDegrees);
