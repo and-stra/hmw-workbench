@@ -9,6 +9,9 @@ it in game:
 - mount HMW attachments on their required tags, see found/missing in the fit report;
 - **edit tags** (move/rotate/add/revert) with a gizmo or numeric fields, then save the `.xmb` in
   place with a `.bak` and a `.tags.json`;
+- **fit attachments on every CAC gun** in the Fitter mode: pick a gun, mount/move/disable each
+  attachment, and save one json per gun (no game file is written) - see
+  [docs/fitter.md](docs/fitter.md) and [docs/fit-format.md](docs/fit-format.md);
 - preview **camos** from the HMW camo materials on the view model;
 - render offscreen screenshots and a text `-info` dump for review without a GPU desktop app.
 
@@ -126,6 +129,16 @@ relative to the current working directory unless they are absolute.
 | `-posedump [file]` | text dump of the posed skeleton, animation coverage, bounds, tag screen positions |
 | `-info <xmodel\|xanim>` | text dump (bones/tags/surfaces/materials or anim frames/notetracks) |
 | `-fit-report [file] -weapon <name>` | attachment fit report (needed tag, found/missing, nearest tags; add `-world`) |
+| `-fitter [-fit-apply <ref>] [-fit-select <attachment>]` | open the window with the Fitter mode (optionally with a gun/attachment selected) |
+| `-fit-list [file]` | every CAC gun with its def/models or the reason it cannot be opened |
+| `-fit-export <ref\|all> [file]` | what a zone build has to write for the gun(s): tags to add/move, variants, disabled attachments |
+| `-fit-show <ref>` | the gun's fit json as text plus the export |
+| `-fit-move <ref> <attachment> <view\|world> <dx> <dy> <dz>` | move a fitted tag by mm (creates the json when missing) |
+| `-fit-disable <ref> <attachment>` / `-fit-enable ...` | set the attachment's state |
+| `-fit-prefill [ref\|all]` | create the missing fit jsons from the in-game values + `INDEX.md` |
+| `-fit-apply <ref>` | apply the saved tags to the loaded weapon and mount the adjusted attachments (with `-screenshot`) |
+| `-fit-ui-test` | scripted Fitter run (open, move, save, reopen, disable) |
+| `-restpose` | world/standalone pose without the weapon's idle anim (world screenshots) |
 | `-validate` | parse every xmodel + surface set + material in all roots (exit 1 when known assets are missing) |
 | `-roundtrip [report.txt]` | read/write every `.xmb` to `build\roundtrip` and byte-compare |
 | `-fit-crossbow -weapon <name>` | add/fit `tag_reflex`, `tag_acog`, `tag_silencer` and save the crossbow (M5) |
@@ -168,6 +181,15 @@ The step-by-step check (load, hands, fit report, add/move tags, ADS check, save,
 test in game) with the crossbow as the worked example is in
 [docs/workflow-porting.md](docs/workflow-porting.md). Camo research and the preview pipeline are
 in [docs/camos.md](docs/camos.md).
+
+## Fitting attachments (Fitter)
+
+`-fitter` (or **View → Fitter**) opens the Fitter: the CAC gun list (HMW's customweapons rows +
+the mwx-added MWR guns + the crossbow), the gun's attachments from its def, a view/world model
+view with the gizmo on the mount tag, and one json per gun in `F:\hmw-workspace\fit\`. The how-to
+is [docs/fitter.md](docs/fitter.md); how H1 places an attachment, the json schema and what a zone
+build has to write are in [docs/fit-format.md](docs/fit-format.md). The json is the only output -
+the Fitter never writes game files.
 
 ## Tests and review artifacts
 
