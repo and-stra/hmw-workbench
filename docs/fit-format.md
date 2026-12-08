@@ -42,7 +42,8 @@ Evidence:
   masterkeypremwr, silencermwr, xmagmwr. The game composes the variant name
   `<def>_mp_<attachment>` from that list. The CAC additionally filters the list with the
   statstable row + `mp/attachkits.csv` (kit → up to 4 attachment refs + weapon classes), which is
-  why the Fitter shows the def list (the assets that exist) and marks the ones the CAC hides.
+  why the Fitter lists the def's attachments plus the class kits (an attachment with no model is
+  marked "(no model)": nothing to fit, it can only be disabled).
   The AW crossbow (`iw5_exocrossbow_mp`) has no statstable row; its kits are added in
   `data/mwx/ui_scripts/aw_weapons/__init__.lua` (`acogh2`, `reflex`), so its list is
   `acog`, `reflex` (crossbow-type specials are exempt from the class kits).
@@ -98,7 +99,7 @@ same value the preview showed.
   "class": "weapon_assault",
   "viewModel": "wpn_h2_m4a1_vm",
   "worldModel": "wpn_h2_m4a1_npc",
-  "saved": "2026-12-08T15:12:44Z",
+  "saved": "2026-12-08T15:12:44",
   "attachments": [
     {
       "name": "reflexmwr",
@@ -118,8 +119,8 @@ same value the preview showed.
         "model": "wpn_h2_m4a1_npc",
         "tagState": "existing",
         "parent": "tag_weapon",
-        "original": { "pos": [4.564, 0.009, 5.253], "rot": [0, 0, 0, 1] },
-        "fitted":   { "pos": [4.564, 0.009, 5.253], "rot": [0, 0, 0, 1] }
+        "original": { "pos": [-6.677, 0.053, 1.676], "rot": [0, 0, 0, 1] },
+        "fitted":   { "pos": [-6.677, 0.053, 1.676], "rot": [0, 0, 0, 1] }
       }
     }
   ]
