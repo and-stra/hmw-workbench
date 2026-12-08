@@ -1069,7 +1069,8 @@ std::map<std::string, std::string> ReadHbPicks(const std::filesystem::path& file
 	while (std::getline(in, line)) {
 		const std::size_t comma = line.find(',');
 		if (!line.empty() && line[0] != '#' && comma != std::string::npos) {
-			picks[line.substr(0, comma)] = line.substr(comma + 1); // the last pick of a gun wins
+			// the last pick of a gun wins
+			picks[line.substr(0, comma)] = line.substr(line.rfind(',') + 1) == "reject" ? "reject" : "picked";
 		}
 	}
 	return picks;
@@ -1135,8 +1136,10 @@ void Application::DrawHeartbeatReview() {
 		auto writePick = [&](const std::string& value) {
 			std::filesystem::create_directories(picksFile.parent_path());
 			std::ofstream out(picksFile, std::ios::app);
-			out << hbGun_ << "," << value << "\n";
-			ImGui::SetClipboardText((hbGun_ + "," + value).c_str());
+			// gun,view model (the dump name; the game uses its mwx_ copy),value
+			const std::string line = hbGun_ + "," + workbench_.EditableModelName() + "," + value;
+			out << line << "\n";
+			ImGui::SetClipboardText(line.c_str());
 		};
 		if (hb != nullptr) {
 			ImGui::Text("%s  tag_heartbeat  x %.2f  y %.2f  z %.2f", hbGun_.c_str(), hb->localPos.x, hb->localPos.y,
