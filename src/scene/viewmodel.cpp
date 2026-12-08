@@ -176,6 +176,16 @@ bool LoadViewmodel(const std::string& weaponName, const std::string& handsOverri
 			out.hasHands = true;
 		} else {
 			out.warnings.push_back("hands " + out.handsName + ": " + handsError);
+			// 6 Dec: without hands the first-person pose (and fit_tag) is wrong, e.g. a crossbow
+			// reflex fit of z=-1.1 instead of 6.23. Fall back to any available hands model.
+			const std::string fallback = DefaultFactionHands(roots);
+			if (!fallback.empty() && fallback != out.handsName &&
+			    assets::LoadModelAsset(fallback, roots, out.hands, handsError, true)) {
+				out.warnings.push_back("using hands " + fallback + " instead");
+				out.handsName = fallback;
+				out.handsSource = "fallback";
+				out.hasHands = true;
+			}
 		}
 	} else {
 		out.warnings.push_back("no hands model found in any asset root");

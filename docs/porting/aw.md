@@ -223,6 +223,20 @@ M203/GP25 launchers, M1014 foregrip).
   `.ff.bak-20261125-070627`. `zone_source\mod.csv` was not changed (the build did **not** need
   `attachment,,reflex/acog` references).
 
+### 6 Dec 2026: refit replayed, red dot lowered onto the rail
+
+- The 25 Nov models lived only in `GAME\zonetool\mod` (gone); the MWX zone build reads
+  `F:\hmw-workspace\work\dump\hmw_aw_weapons`, which still had the originals. Replayed with
+  `tools\fit-crossbow-tags.ps1` (MCP: rename_tag, add_tag, move_tag, save_model).
+- **H1's reflex dot is collimated**: in game the dot stays on the screen centre whatever the optic
+  height. `fit_tag` treats the reticle as a fixed point on the lens, so for a reflex its height is
+  only "dot in the middle of the window", not a hard ADS requirement. The user found the fitted
+  red dot (z 6.2267) floating 0.49 above the rail, so `tag_reflex` is now **5.735756** (= `tag_red_dot`,
+  npc 2.30145): sits on the rail, dot still centred in ADS (dot near the top of the window).
+  ACOG unchanged (6.027324, it is a scope: its height matters).
+- `fit_tag` with a missing hands model returned nonsense (z -1.1): the viewmodel loader now falls
+  back to an available hands model with a warning (`viewhands_tf141` is in no asset root any more).
+
 ## In-game test (crossbow optics)
 
 The HMW script `custom_weapons.gsc` builds a weapon name with
