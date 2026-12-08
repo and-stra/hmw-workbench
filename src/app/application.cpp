@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
 
 #include <imgui_internal.h>
 #include <ImGuizmo.h>
@@ -432,6 +435,7 @@ void Application::DrawInspectorPanel() {
 		DrawCamoSection();
 	}
 
+	DrawHeartbeatReview();
 	DrawTagEditor();
 
 	ImGui::SeparatorText("Animation");
@@ -1016,6 +1020,144 @@ void Application::DrawWeaponInspector() {
 			ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "weapon has no %s (%s drawn at the weapon origin)",
 			                   mount.requiredTag.c_str(), mount.name.c_str());
 		}
+	}
+}
+
+// Heartbeat review (user, 8 Dec): one list of the heartbeat guns. A click loads the gun first person
+// with the heartbeat attachment and puts tag_heartbeat where the game has it now; the user moves it
+// with the gizmo / the tag editor and presses "Use this position" (or "Reject heartbeat"). Picks are
+// appended to review\heartbeat-picks.csv (and copied to the clipboard); Claude applies them to the
+// game's mwx_ model copies. Nothing is saved to the dumps from here.
+namespace {
+struct HbRow {
+	std::string gun;
+	bool hasPos = false;
+	float pos[3] = {0.0f, 0.0f, 0.0f};
+};
+
+std::vector<HbRow> ReadHbList(const std::filesystem::path& file) {
+	std::vector<HbRow> rows;
+	std::ifstream in(file);
+	std::string line;
+	while (std::getline(in, line)) {
+		if (line.empty() || line[0] == '#') {
+			continue;
+		}
+		std::stringstream ss(line);
+		std::string cell;
+		std::vector<std::string> cells;
+		while (std::getline(ss, cell, ',')) {
+			cells.push_back(cell);
+		}
+		HbRow row;
+		row.gun = cells[0];
+		if (cells.size() >= 4) {
+			row.hasPos = true;
+			for (int i = 0; i < 3; ++i) {
+				row.pos[i] = std::stof(cells[static_cast<std::size_t>(i) + 1]);
+			}
+		}
+		rows.push_back(row);
+	}
+	return rows;
+}
+
+std::map<std::string, std::string> ReadHbPicks(const std::filesystem::path& file) {
+	std::map<std::string, std::string> picks;
+	std::ifstream in(file);
+	std::string line;
+	while (std::getline(in, line)) {
+		const std::size_t comma = line.find(',');
+		if (!line.empty() && line[0] != '#' && comma != std::string::npos) {
+			picks[line.substr(0, comma)] = line.substr(comma + 1); // the last pick of a gun wins
+		}
+	}
+	return picks;
+}
+} // namespace
+
+void Application::DrawHeartbeatReview() {
+	const std::filesystem::path listFile = std::filesystem::path("review") / "heartbeat-review.csv";
+	const std::filesystem::path picksFile = std::filesystem::path("review") / "heartbeat-picks.csv";
+	if (!std::filesystem::exists(listFile)) {
+		return;
+	}
+	if (!ImGui::CollapsingHeader("Heartbeat review", ImGuiTreeNodeFlags_DefaultOpen)) {
+		return;
+	}
+	const std::vector<HbRow> rows = ReadHbList(listFile);
+	const std::map<std::string, std::string> picks = ReadHbPicks(picksFile);
+	ImGui::TextWrapped("Click a gun, move tag_heartbeat (gizmo or the tag editor below), then "
+	                   "\"Use this position\". Picks go to review/heartbeat-picks.csv.");
+	if (ImGui::BeginChild("##hb_list", ImVec2(0.0f, 150.0f), ImGuiChildFlags_Borders)) {
+		for (const HbRow& row : rows) {
+			const auto pick = picks.find(row.gun);
+			std::string label = row.gun;
+			if (pick != picks.end()) {
+				label += pick->second == "reject" ? "   [rejected]" : "   [picked]";
+			}
+			if (ImGui::Selectable(label.c_str(), row.gun == hbGun_)) {
+				hbGun_ = row.gun;
+				LoadWeapon(row.gun + "_mp", handsSelection_, true);
+				std::string error;
+				if (!workbench_.Attach("heartbeat", error)) {
+					hbStatus_ = "heartbeat: " + error;
+				} else {
+					hbStatus_ = "loaded " + row.gun + (row.hasPos ? " (sensor at the in-game position)" : "");
+				}
+				for (const commands::TagEditInfo& tag : workbench_.EditableTags()) {
+					if (tag.name == "tag_heartbeat") {
+						if (row.hasPos &&
+						    !workbench_.MoveTagLocal(tag.name, {row.pos[0], row.pos[1], row.pos[2]}, tag.localQuat,
+						                             error)) {
+							hbStatus_ = error;
+						}
+						selectedTag_ = tag.name;
+						showGizmo_ = true;
+						gizmoMode_ = 0;
+					}
+				}
+				if (selectedTag_ != "tag_heartbeat") {
+					hbStatus_ = row.gun + ": this view model has no tag_heartbeat";
+				}
+			}
+		}
+	}
+	ImGui::EndChild();
+	if (!hbGun_.empty()) {
+		const commands::TagEditInfo* hb = nullptr;
+		const std::vector<commands::TagEditInfo> tags = workbench_.EditableTags();
+		for (const commands::TagEditInfo& tag : tags) {
+			if (tag.name == "tag_heartbeat") {
+				hb = &tag;
+			}
+		}
+		auto writePick = [&](const std::string& value) {
+			std::filesystem::create_directories(picksFile.parent_path());
+			std::ofstream out(picksFile, std::ios::app);
+			out << hbGun_ << "," << value << "\n";
+			ImGui::SetClipboardText((hbGun_ + "," + value).c_str());
+		};
+		if (hb != nullptr) {
+			ImGui::Text("%s  tag_heartbeat  x %.2f  y %.2f  z %.2f", hbGun_.c_str(), hb->localPos.x, hb->localPos.y,
+			            hb->localPos.z);
+			if (ImGui::Button("Use this position")) {
+				char value[192];
+				std::snprintf(value, sizeof(value), "%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%.5f", hb->localPos.x,
+				              hb->localPos.y, hb->localPos.z, hb->localQuat.x, hb->localQuat.y, hb->localQuat.z,
+				              hb->localQuat.w);
+				writePick(value);
+				hbStatus_ = hbGun_ + ": position saved to the picks (and copied)";
+			}
+			ImGui::SameLine();
+		}
+		if (ImGui::Button("Reject heartbeat")) {
+			writePick("reject");
+			hbStatus_ = hbGun_ + ": rejected (no heartbeat on this gun)";
+		}
+	}
+	if (!hbStatus_.empty()) {
+		ImGui::TextWrapped("%s", hbStatus_.c_str());
 	}
 }
 

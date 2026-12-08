@@ -41,6 +41,7 @@ private:
 	void DrawCompareSection();
 	void DrawRigTools();
 	void DrawTagEditor();
+	void DrawHeartbeatReview();
 	void DrawGizmo(const ImVec2& origin, const ImVec2& size, float aspect);
 	void DrawAnimInspector();
 	void BuildLayout(ImGuiID dockspaceId, const ImVec2& size);
@@ -93,6 +94,9 @@ private:
 	bool showGizmo_ = true;
 	bool showGhost_ = true;
 	std::string tagSaveStatus_;
+	// heartbeat review (review\heartbeat-review.csv -> review\heartbeat-picks.csv)
+	std::string hbGun_;
+	std::string hbStatus_;
 	char newTagName_[64] = "tag_";
 	char newTagCopy_[64] = "tag_red_dot";
 	std::string newTagParent_;
